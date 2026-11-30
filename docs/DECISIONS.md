@@ -21,6 +21,7 @@
 | DEC-012 | Feature branches with squash-merged PRs | accepted |
 | DEC-013| Parse feature names once from the header into a lookup table | accepted |
 | DEC-014 | `station` is the natural key of `dim_station`; `line` is an attribute | accepted |
+| DEC-015 | One timestamp per part × station, not per feature | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
