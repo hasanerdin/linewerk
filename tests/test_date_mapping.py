@@ -3,10 +3,10 @@ from pyspark.sql.types import DoubleType, IntegerType, StructField, StructType
 
 from linewerk.quality.date_mapping import (
     StationNumbers,
-    numbers_by_station,
-    station_time_spread,
-    spread_quantiles,
     global_time_range,
+    numbers_by_station,
+    spread_quantiles,
+    station_time_spread,
 )
 
 

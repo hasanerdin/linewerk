@@ -1,8 +1,8 @@
 from pyspark.sql import functions as F
 
 from linewerk.config import DATA_DIR
-from linewerk.spark import get_spark
 from linewerk.ingest.schema import schema_for_file
+from linewerk.spark import get_spark
 
 
 def explore_1(file_path: str):

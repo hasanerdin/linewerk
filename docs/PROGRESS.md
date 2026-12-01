@@ -5,14 +5,14 @@
 
 ## Current position
 
-- **Next session:** W1F — Flex Day: retro + post #1 + W1S4 catch-up (time unit, labels, SPC bucket). Plan status: slightly behind (W1S4 half moved into W1F)
+- **Next session:** W1F (part 2) — LinkedIn post #1; then W2S1 — Bronze ingestion. Plan status: slightly behind (W1 catch-up done; post #1 pending)
 - **Week:** 1 of 6 — Setup, Spark fundamentals, data profiling
 - **Plan status:** slightly behind
 - **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
 
 ## Milestones
 
-- [ ] **M1** — Environment works, data profiled, real numbers known (Week 1)
+- [x] **M1** — Environment works, data profiled, real numbers known (Week 1)
 - [ ] **M2** — Long-format silver tables, partitioned and benchmarked (Week 2)
 - [ ] **M3** — Star schema + SCD2 control limits + first findings (Week 3)
 - [ ] **M4** — Live replay monitored against current limits (Week 4)
@@ -35,7 +35,11 @@
 | Time span (all D columns) | train 0.00 – 1718.48 / test 0.00 – 1718.49 (shared axis) | W1S4 |
 | Stations where all D values of a part are equal | 50 / 52 (exceptions L1 S24, S25) | W1S4 |
 | L1 in-station spread (rows where hi != lo) | S24 p50 0.03 / p99 0.14; S25 p50 0.12 / p95 13.4 / p99 19.1 (time units) | W1S4 |
-| Overall failure rate | — | — |
+| Overall failure rate | 0.581% (6,879 / 1,183,747) | W1F |
+| Failure rate per line | L0 0.538% / L1 0.726% / L2 0.721% / L3 0.581% (L3 visited by 99.95%) | W1F |
+| numeric ↔ date Id completeness | 1:1 in train and test (no nulls, duplicates or one-sided Ids) | W1F |
+| Time unit (assumption) | weekly ACF peak 16.80 units, daily ~2.40 → 1 unit ≈ 10 h, 0.01 ≈ 6 min, ≈ 102 weeks | W1F |
+| Parts without measurements / timestamps | train 582 / 582, test — / 583 | W1F |
 | Silver build time | — | — |
 | Query speed-up after layout optimisation | — | — |
 | Alarms: naive join vs point-in-time (SCD2) | — | — |
@@ -54,6 +58,9 @@
 - `df.count()` (action, returns a number) vs `df.groupBy().count()` (transformation, returns a DataFrame)
 - CSV column pruning: `count()` can skip parsing values; an aggregation over all columns cannot
 - Shuffle = new stage, not new job; post-shuffle aggregation runs in shuffle-partition many tasks, not one
+- Action vs transformation vs column expression: `F.count()` is a recipe line, `df.count()` starts a job; Python loops that build expressions are not actions
+- One action ≥ one job: AQE runs each shuffle stage as its own job
+- Global agg → `Exchange SinglePartition`, 1 final task; `groupBy` → shuffle-partition many tasks
 
 ## Parking lot
 
@@ -64,14 +71,15 @@
 - Convention: Kafka topic names use dots only, never underscores (metric name collision warning)
 - W5: branch protection on main — CI must pass before merge
 - W2S3: try spark.sql.shuffle.partitions lower than 200 for a 8-core laptop and measure
-- W1S4: check join completeness — does every numeric Id have a date row (and vice versa)?
 - W2S1: CSV read mode for bronze — PERMISSIVE silently nulls malformed rows; consider FAILFAST or a corrupt-record column
-- W1F: roadmap and project description say "51 stations" — data has 52 station IDs (S0–S51); fix in the changelog
 - W2 (layout): L3 holds ~73% of filled cells — partitioning by line would be skewed; include this in the W2S3 benchmark
 - W2 silver build: compute row-level expressions once and combine aggregates into one agg; check in explain() whether subexpression elimination applies
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
 - W2S4 quality check: assert all D values of a part are equal per station (except L1 S24/S25) — catches a clock change upstream
-- W1F changelog: W1S4 "first two decisions" wording is outdated (DECISIONS already at DEC-014)
+- W2S2: store time as integer ticks (`round(t × 100)` → long) to avoid floating-point bin edges
+- W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
+- W2S4: verify H6 — are the 582 no-measurement parts the same Ids as the 582 no-timestamp parts? How do they have a Response?
+- Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
 
 ## Open questions
 
@@ -80,6 +88,17 @@
 ---
 
 ## Session log
+
+### 2026-12-01 — W1F (part 1) — Retro, working model, W1S4 catch-up (started 2026-11-30)
+- **Status:** partially done (post #1 moved to W1F part 2)
+- **Done:** Retro; new working model agreed (DEC-016). `quality/labels.py` `failure_rates` (one aggregation pass, coalesce per line) and `quality/id_mapping.py` `id_completeness` (cached Id-only frames, anti-joins both ways) + tests; `jobs/profile_labels.py`. Overall failure rate 0.581% (6,879 / 1,183,747); per line L0 0.538%, L1 0.726%, L2 0.721%, L3 0.581% (L3 visited by 99.95% of parts); 582 parts without any measurement. numeric ↔ date Ids match 1:1 in train and test. `quality/time_unit.py` `part_start_histogram` + `jobs/profile_time_unit.py`: autocorrelation of part start times peaks at 16.80 units (harmonic 33.60), daily spike ~2.40 → 1 unit ≈ 10 h (DEC-017); weekly SPC bucket (DEC-018). `docs/profiling.md` time + label section, hypotheses H5–H6.
+- **Not done / moved:** LinkedIn post #1 → W1F part 2 (new chat).
+- **Learned:** Column expressions (`F.*`) are recipe lines, transformations build the plan, only actions start jobs; a Python loop that builds expressions is not a Spark action. One action can open several jobs: with AQE each shuffle stage runs as its own job. A global aggregation ends in `Exchange SinglePartition` and one final task; `groupBy` ends in shuffle-partition many tasks. Every action re-reads the source unless it is cached. An unknown time unit can be estimated by mapping a periodic production rhythm (two periods with ratio 7) to the calendar — and the raw plot beats a smoothed peak-picker.
+- **Struggled with:** Job vs action vs column expression ("everything stays in the air"); writing the first specs (denominator, fixture with expected output); the per-line rate prediction.
+- **Decisions:** DEC-016, DEC-017, DEC-018
+- **Interview Q:** How do you handle anonymised or unknown time units? → ok (method clear; said "sample" instead of full data, claimed nothing depends on the assumption, missed the 7:1 daily/weekly argument)
+- **LinkedIn note:** The timestamps were anonymised, but the line kept its rhythm: a weekly peak at 16.80 units and a daily spike at 2.40 — exactly one seventh. One unit ≈ 10 hours.
+- **Next:** W1F (part 2) — LinkedIn post #1, then W2S1 — Bronze ingestion
 
 ### 2026-11-26 — W1S4 (part 1) — D ↔ F mapping and in-station timestamps
 - **Status:** partially done

@@ -1,5 +1,6 @@
 from pathlib import Path
-from pyspark.sql.types import StructType, StructField, IntegerType, DoubleType, DataType
+
+from pyspark.sql.types import DataType, DoubleType, IntegerType, StructField, StructType
 
 from linewerk.config import RAW_DIR
 from linewerk.naming import check_column_pattern
@@ -28,7 +29,7 @@ def build_schema(columns: list[str]) -> StructType:
             StructField(
                 column_name,
                 find_the_column_type(column_name),
-                nullable=False if column_name == "Id" else True,
+                nullable=column_name != "Id",
             )
             for column_name in columns
         ]
