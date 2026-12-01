@@ -1,7 +1,7 @@
 # Data profiling
 
 > Bosch Production Line Performance, in-scope files only (numeric + date, train + test).
-> W1S3: shape and sparsity. W1S4 adds time and labels.
+> W1S3: shape and sparsity. W1S4: time and labels.
 
 ## Files
 
@@ -111,6 +111,58 @@ Source: `uv run python -m linewerk.jobs.non_null_profile`
 
 About 81% of the wide cells are empty. Dropping nulls during the unpivot (W2S2) is what keeps silver at ~433M rows. Without it, silver would have ~2.29B rows.
 
+## Time
+
+**D ↔ F mapping.** The documented rule `D = F + 1` fails for 790 of 1,156 D columns
+(it holds in 12 of 52 stations). It does not matter: in 50 of 52 stations all D values
+of a part are identical, so one timestamp per part × station is enough (DEC-015).
+Exceptions are L1 S24 (spread p99 0.14) and S25 (p95 13.4, p99 19.1), computed over
+rows where the timestamps differ; `max` (285 / 312) is dominated by single outliers.
+
+**Shared time axis.** Train covers 0.00 – 1718.48, test 0.00 – 1718.49: the split is
+random, not by time. Consequence: limits computed from all of train would "see the
+future" of a test replay → limits must be point-in-time (SCD2, W3).
+
+**Time unit (assumption, DEC-017).** Part start = earliest timestamp of the part.
+The autocorrelation of parts per 0.01 bin (train + test, 2,366,330 parts) peaks at
+16.80 units (harmonic 33.60) with a narrow daily spike at ~2.40 (harmonic ~4.80);
+16.80 / 2.40 = 7. Consistent with a weekly and a daily cycle → 1 unit ≈ 10 h,
+0.01 ≈ 6 min, data spans ≈ 102 weeks. The public data is a sample, so idle periods
+may be sampling gaps rather than downtime.
+
+![Parts per 0.01 bin](img/time_unit_parts_per_bin.png)
+
+![Autocorrelation of parts per bin](img/time_unit_autocorrelation.png)
+
+**SPC bucket (provisional, DEC-018):** one production week (16.8 units).
+
+Source: `uv run python -m linewerk.jobs.profile_time`, `uv run python -m linewerk.jobs.profile_time_unit`
+
+## Labels
+
+| scope | parts | failures | failure rate |
+|---|---:|---:|---:|
+| ALL | 1,183,747 | 6,879 | 0.581% |
+| L0 | 916,029 | 4,924 | 0.538% |
+| L1 | 267,273 | 1,940 | 0.726% |
+| L2 | 357,019 | 2,575 | 0.721% |
+| L3 | 1,183,158 | 6,875 | 0.581% |
+
+- A part counts for a line if it has at least one measurement there. Lines overlap,
+  so failures must not be summed across lines.
+- L3 is visited by 99.95% of parts, so its rate equals the overall rate.
+- L1 and L2 run ~1.25× the overall rate, L0 ~0.93×. **Association, not cause** (H5).
+- With a 0.58% positive rate, accuracy is meaningless (an "always OK" rule scores
+  99.4%); results are judged by lift, recall and Pareto coverage.
+
+**Id completeness.** numeric ↔ date match 1:1 in both splits (no nulls, no duplicates,
+no one-sided Ids): the W2S2 join loses no rows.
+
+**Parts without data.** 582 train parts have no measurement; 582 train parts have no
+timestamp (test: 583 without timestamp). These are probably the same parts (H6).
+
+Source: `uv run python -m linewerk.jobs.profile_labels`
+
 ## Hypotheses to verify
 
 These are observations from counts, not checked on real rows yet.
@@ -120,7 +172,9 @@ These are observations from counts, not checked on real rows yet.
 | H1 | In 35 of 50 stations, every feature has the same non-null count (min = max). | A part is measured on all of a station's features or on none ("all-or-nothing"). Equal counts are necessary for this but not sufficient: they could come from different rows. | W2S2, after the unpivot: group by (part, station) and check that every part has either all of the station's features or none |
 | H2 | For 11 of the 15 other stations the spread is tiny (1–61). For S24, S25, S29 and S30 it is large (S24: 11,834–132,922; S25: 1,243–55,466). | Different product variants may run different measurement programs at the same station, and the small spreads may be isolated missing values. | W2S4 (flow paths), check whether the feature sets group by variant |
 | H3 | Fills add up: S2 + S3 ≈ S0 ≈ S8 (0.287 + 0.283 ≈ 0.569). S9 + S10 + S11 ≈ 0.57. S14 + S15 ≈ S12 ≈ S20 (≈ 0.204). Several L3 stations sit at exactly 0.0506, and S43/S44/S49/S50 sit at ≈ 0.025 each. | Some stations may be parallel copies that a part chooses between, not steps it goes through one after another. | W2S4 (flow paths), check whether S2 and S3 (and the others) rule each other out per part |
-| H4 | Every station has at least as many D columns as F columns. S42 and S46 have only D columns. | Each F may have a matching D timestamp, plus extra D columns for events with no measured value. The source description suggests an offset in the numbering. | W1S4, task 1, on real rows |
+| H4 | Every station has at least as many D columns as F columns. S42 and S46 have only D columns. | Each F may have a matching D timestamp, plus extra D columns for events with no measured value. The source description suggests an offset in the numbering. | W1S4, task 1, on real rows → checked: `D = F + 1` fails for 790 / 1,156 D columns, but irrelevant (see Time, DEC-015) |
+| H5 | L1 and L2 have ~1.25× the overall failure rate, L0 ~0.93×. | L1 / L2 may correspond to product variants with a higher failure rate. | W2S4 (flow paths), failure rate per flow path / variant |
+| H6 | 582 train parts have no measurement and 582 have no timestamp (test: 583 without timestamp). | They are probably the same parts. | W2S4, compare the Id sets |
 
 ## How measured
 

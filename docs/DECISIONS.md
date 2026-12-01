@@ -22,6 +22,8 @@
 | DEC-013| Parse feature names once from the header into a lookup table | accepted |
 | DEC-014 | `station` is the natural key of `dim_station`; `line` is an attribute | accepted |
 | DEC-015 | One timestamp per part × station, not per feature | accepted |
+| DEC-017 | Time unit assumption: 1 unit ≈ 10 hours | accepted |
+| DEC-018 | SPC baseline bucket: one production week | provisional |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -128,3 +130,17 @@
 - **Decision:** B — `ts = least(D columns of the station)` per part × station, for all stations.
 - **Why:** In 50 of 52 stations all D values of a part are identical (train and test). In L1 S24 the spread is negligible (p99 0.14 units ≈ 0.01% of the 1718-unit span); S25 has a tail (p95 13.4, p99 19.1 ≈ 1.1% of span). For limit-version lookup and ordering, station entry time is precise enough, and B keeps one source of truth for time (`silver_station_visits`).
 - **Consequences:** Per-feature timing inside L1 S25 is lost (documented as a caveat). Revisit if an L1 S25 finding depends on order within the station. Add a quality check that D values stay equal within a station.
+
+### DEC-017 — Time unit assumption: 1 unit ≈ 10 hours (2026-12-01, W1F)
+- **Context:** Timestamps are anonymised (0.00 – 1716.54, resolution 0.01); replay speed and SPC buckets need a real-world length.
+- **Options:** A: treat units as abstract / B: map a periodic production rhythm to the calendar
+- **Decision:** B. The parts-per-start-time autocorrelation peaks at 16.80 units (harmonic at 33.60) and shows a narrow daily spike at ~2.40 (harmonic ~4.80); 16.80 / 2.40 = 7. Assume 16.80 units = 1 week → 1 unit ≈ 10 h, 0.01 ≈ 6 min; the data spans ≈ 102 weeks.
+- **Why:** Two independent periods with a ratio of exactly 7 are consistent with a weekly and a daily cycle.
+- **Consequences:** An assumption, not a fact — stated as "consistent with" everywhere. The public data is a sample, so gaps may be sampling rather than downtime. Revisit if later analysis contradicts it.
+
+### DEC-018 — SPC baseline bucket: one production week (2026-12-01, W1F)
+- **Context:** SPC limits are computed per feature and time bucket (W3S2); the bucket length must be chosen.
+- **Options:** A: shift (0.8 units) / B: day (~2.4 units) / C: week (16.8 units)
+- **Decision:** C (provisional).
+- **Why:** Weekly is the strongest rhythm in the data; it matches shop-floor practice (machines restarted and verified with reference parts at the start of the week); it gives the most measurements per feature per bucket for a stable σ.
+- **Consequences:** The bucket sets how often limits can be re-estimated, not alarm latency (every measurement is checked immediately). Verify the minimum n per feature per week in W3S2. Bucket boundaries must fall into the weekend gaps (phase from a histogram folded mod 16.8) — W3S1.
