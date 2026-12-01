@@ -2,8 +2,8 @@ import time
 from contextlib import contextmanager
 
 from linewerk.config import DATA_DIR, RAW_DIR
-from linewerk.spark import get_spark
 from linewerk.ingest.schema import schema_for_file
+from linewerk.spark import get_spark
 
 
 @contextmanager

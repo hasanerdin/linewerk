@@ -1,5 +1,6 @@
-from linewerk.spark import get_spark
 from delta.tables import DeltaTable
+
+from linewerk.spark import get_spark
 
 table_path = "./data/lake/_smoke"
 

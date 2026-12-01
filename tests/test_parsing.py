@@ -1,6 +1,8 @@
 import re
+
 import pytest
-from linewerk.transforms.parsing import build_column_lookup, parse_column, ColumnInfo
+
+from linewerk.transforms.parsing import ColumnInfo, build_column_lookup, parse_column
 
 
 @pytest.mark.parametrize(

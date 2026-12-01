@@ -19,6 +19,10 @@ profile-nulls: ## Fill ratios per station / line from cached non-null counts (AR
 profile-time: ## F <-> D mapping and timestamp spread per station (ARGS="--sample")
 	$(PY).profile_time $(ARGS)
 
+.PHONY: profile-time-unit
+profile-time-unit: ## Parts-per-bin histogram + autocorrelation, plots to docs/img/ (ARGS="--sample")
+	$(PY).profile_time_unit $(ARGS)
+
 .PHONY: profile-labels
 profile-labels: ## W1S4 failure rates + numeric<->date Id completeness (ARGS="--sample 10000 --hold")
 	$(PY).profile_labels $(ARGS)

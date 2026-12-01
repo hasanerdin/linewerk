@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from linewerk.naming import parse_column_by_pattern, NON_FEATURE_COLUMNS
+from linewerk.naming import NON_FEATURE_COLUMNS, parse_column_by_pattern
 
 
 @dataclass(frozen=True)
