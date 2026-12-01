@@ -22,6 +22,7 @@
 | DEC-013| Parse feature names once from the header into a lookup table | accepted |
 | DEC-014 | `station` is the natural key of `dim_station`; `line` is an attribute | accepted |
 | DEC-015 | One timestamp per part × station, not per feature | accepted |
+| DEC-016 | Working model: own, direct, accept | accepted |
 | DEC-017 | Time unit assumption: 1 unit ≈ 10 hours | accepted |
 | DEC-018 | SPC baseline bucket: one production week | provisional |
 ---
@@ -130,6 +131,13 @@
 - **Decision:** B — `ts = least(D columns of the station)` per part × station, for all stations.
 - **Why:** In 50 of 52 stations all D values of a part are identical (train and test). In L1 S24 the spread is negligible (p99 0.14 units ≈ 0.01% of the 1718-unit span); S25 has a tail (p95 13.4, p99 19.1 ≈ 1.1% of span). For limit-version lookup and ordering, station entry time is precise enough, and B keeps one source of truth for time (`silver_station_visits`).
 - **Consequences:** Per-feature timing inside L1 S25 is lost (documented as a caveat). Revisit if an L1 S25 finding depends on order within the station. Add a quality check that D values stay equal within a station.
+
+### DEC-016 — Working model: own, direct, accept (2026-11-30, W1F)
+- **Context:** Writing every function by hand made sessions overrun (W1S1 in 3 parts, W1S4 past 4 h) without adding interview value for helper code.
+- **Options:** A: Hasan writes all code / B: AI writes everything, Hasan only decides / C: tiered ownership
+- **Decision:** C. 🔴 Own (Spark execution model, silver core transform, SPC rule, SCD2 MERGE, Kafka keys/partitions, checkpoints/watermarks): understood deeply, predicted and explained. 🟡 Direct & review (profiling helpers, jobs, tests, plots): the mentor writes the spec, Claude Code writes the code, Hasan reviews, predicts, runs and explains. ⚪ Accept (boilerplate). The mentor gives specs, reviews and concepts, no code. 20-minute rule: stuck for 20 min → climb the hint ladder. Every new concept gets a depth tag.
+- **Why:** Matches how data engineers work with AI tools; keeps learning time on what interviews test.
+- **Consequences:** Risk of reviewing code he could not write; mitigated by predict-before-run and explain-back on every 🟡 task.
 
 ### DEC-017 — Time unit assumption: 1 unit ≈ 10 hours (2026-12-01, W1F)
 - **Context:** Timestamps are anonymised (0.00 – 1716.54, resolution 0.01); replay speed and SPC buckets need a real-world length.

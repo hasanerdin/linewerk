@@ -11,7 +11,7 @@ Changes are logged at the bottom (see *Roadmap changelog*).
 
 ## 1. The story
 
-**Setting.** A plant with 4 production lines and 51 stations. Every part is measured and tested as it moves
+**Setting.** A plant with 4 production lines and 52 station IDs (S0–S51). Every part is measured and tested as it moves
 along the line. Roughly 0.6% of parts fail final quality control — but they are only caught at the very end,
 after every station has already spent time and material on them.
 
@@ -199,12 +199,12 @@ Every session has: **Goal · Concepts to learn · Tasks · Done when · Intervie
   3. Estimate what one time unit means (document the reasoning, mark it as an assumption).
   4. Label distribution: failure rate overall and per line.
   5. Decide the "time bucket" for SPC baselines (e.g. a production-day equivalent) and record it in `DECISIONS.md`.
-- **Done when:** `docs/profiling.md` has a time and label section; first two decisions recorded in `DECISIONS.md`.
+- **Done when:** `docs/profiling.md` has a time and label section; time-unit and SPC-bucket decisions recorded in `DECISIONS.md`.
 - **Interview questions:** *How do you handle anonymised or unknown time units?* · *How does a 0.6% positive rate change how you evaluate results?*
 
 ### W1F — Flex Day: retro + LinkedIn post #1
 - Retro: what took longer than planned? Update the roadmap if needed.
-- **Post #1 — "Why I'm building Linewerk":** the story, the dataset (4 lines, 51 stations, thousands of columns), the real numbers from profiling, what will come next.
+- **Post #1 — "Why I'm building Linewerk":** the story, the dataset (4 lines, 52 station IDs, thousands of columns), the real numbers from profiling, what will come next.
 - Catch up on anything unfinished.
 
 ---
@@ -475,3 +475,4 @@ Every session has: **Goal · Concepts to learn · Tasks · Done when · Intervie
 | Date | Change | Reason |
 |---|---|---|
 | 2026-11-19 | v1.0 created | Initial plan |
+| 2026-12-01 | v1.1 (W1F): "51 stations" → "52 station IDs (S0–S51)"; W1S4 "first two decisions" → "time-unit and SPC-bucket decisions"; working model per DEC-016 (tiered ownership, 20-minute rule, depth tags) | W1F retro: profiling found 52 station IDs; DECISIONS already past DEC-014; sessions overran |
