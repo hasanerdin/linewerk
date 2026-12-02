@@ -25,6 +25,8 @@
 | DEC-016 | Working model: own, direct, accept | accepted |
 | DEC-017 | Time unit assumption: 1 unit ≈ 10 hours | accepted |
 | DEC-018 | SPC baseline bucket: one production week | provisional |
+| DEC-019 | Bronze: one Delta table per source file, no `split` column | accepted |
+| DEC-020 | Bronze CSV read mode: PERMISSIVE + `_corrupt_record` | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -152,3 +154,17 @@
 - **Decision:** C (provisional).
 - **Why:** Weekly is the strongest rhythm in the data; it matches shop-floor practice (machines restarted and verified with reference parts at the start of the week); it gives the most measurements per feature per bucket for a stable σ.
 - **Consequences:** The bucket sets how often limits can be re-estimated, not alarm latency (every measurement is checked immediately). Verify the minimum n per feature per week in W3S2. Bucket boundaries must fall into the weekend gaps (phase from a histogram folded mod 16.8) — W3S1.
+
+### DEC-019 — Bronze: one Delta table per source file, no `split` column (2026-12-02, W2S1)
+- **Context:** Four raw CSVs (train/test × numeric/date). The roadmap suggested two tables with a `split` column; train_numeric has 970 columns, test_numeric 969 (no `Response`).
+- **Options:** A: one table per file type with `split` column (+ partition by split, `replaceWhere`) / B: one table per file, overwrite per table
+- **Decision:** B — `bronze/{train,test}_{numeric,date}`, each overwritten as a whole, not partitioned. No `split` column; `_source_file` carries the origin per row.
+- **Why:** Train and test have different roles (DEC-002: history vs live replay), so they are rarely processed together; separate tables make leakage of test data into baselines structurally impossible and avoid the `Response` schema mismatch. `union` is a narrow transformation (no shuffle), so combining later costs code, not performance.
+- **Consequences:** Four writes instead of two; any later combined processing needs `unionByName(allowMissingColumns=True)`. Silver layout for train vs test is decided separately (W2S2/S3).
+
+### DEC-020 — Bronze CSV read mode: PERMISSIVE + `_corrupt_record` (2026-12-02, W2S1)
+- **Context:** Bronze must keep the source content unchanged. With the default PERMISSIVE mode a malformed row is silently turned into nulls, which are indistinguishable from the dataset's normal "station not visited" nulls.
+- **Options:** A: PERMISSIVE (default) / B: DROPMALFORMED / C: FAILFAST / D: PERMISSIVE + `columnNameOfCorruptRecord`
+- **Decision:** D — explicit schema plus a trailing `_corrupt_record` string column; corrupt rows are counted after the Delta write and reported (warning if > 0).
+- **Why:** Keeps the raw text of bad rows, so the reason for a null stays visible, without stopping the whole load. Counting after the write avoids CSV column pruning hiding corrupt rows. Result: 0 corrupt rows in all 4 files.
+- **Consequences:** A corrupt column nobody looks at is as silent as A, so the job must keep reporting it. Revisit with a threshold (fail above N% corrupt) if the source ever becomes a recurring feed.

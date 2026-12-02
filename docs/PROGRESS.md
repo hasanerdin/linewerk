@@ -5,9 +5,9 @@
 
 ## Current position
 
-- **Next session:** W1F (part 2) — LinkedIn post #1; then W2S1 — Bronze ingestion. Plan status: slightly behind (W1 catch-up done; post #1 pending)
-- **Week:** 1 of 6 — Setup, Spark fundamentals, data profiling
-- **Plan status:** slightly behind
+- **Next session:** W2S2 — Wide → long (silver core). Plan status: on track (W1F closed, W2S1 done on schedule)
+- **Week:** 2 of 6 — Bronze and silver
+- **Plan status:** on track
 - **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
 
 ## Milestones
@@ -40,6 +40,8 @@
 | numeric ↔ date Id completeness | 1:1 in train and test (no nulls, duplicates or one-sided Ids) | W1F |
 | Time unit (assumption) | weekly ACF peak 16.80 units, daily ~2.40 → 1 unit ≈ 10 h, 0.01 ≈ 6 min, ≈ 102 weeks | W1F |
 | Parts without measurements / timestamps | train 582 / 582, test — / 583 | W1F |
+| Bronze size (train_numeric) | 258 MiB Delta (270,131,473 B, 16 files) vs 2.0 GB CSV (~7.9×) | W2S1 |
+| Bronze write time (local) | train_numeric 43.8 s / test_numeric 34.8 s / train_date 55.4 s / test_date 60.1 s; read-back check 0.4–0.7 s | W2S1 |
 | Silver build time | — | — |
 | Query speed-up after layout optimisation | — | — |
 | Alarms: naive join vs point-in-time (SCD2) | — | — |
@@ -58,9 +60,11 @@
 - `df.count()` (action, returns a number) vs `df.groupBy().count()` (transformation, returns a DataFrame)
 - CSV column pruning: `count()` can skip parsing values; an aggregation over all columns cannot
 - Shuffle = new stage, not new job; post-shuffle aggregation runs in shuffle-partition many tasks, not one
-- Action vs transformation vs column expression: `F.count()` is a recipe line, `df.count()` starts a job; Python loops that build expressions are not actions
+- Action vs transformation vs column expression: `F.count()` is a recipe line, `df.count()` starts a job; Python loops that build expressions are not actions — improving (W2S1: F.count vs first() correct)
 - One action ≥ one job: AQE runs each shuffle stage as its own job
 - Global agg → `Exchange SinglePartition`, 1 final task; `groupBy` → shuffle-partition many tasks
+- Delta history records commits (writes) only, not reads
+- Parquet count(*) uses footer metadata; CSV must scan all bytes
 
 ## Parking lot
 
@@ -71,7 +75,6 @@
 - Convention: Kafka topic names use dots only, never underscores (metric name collision warning)
 - W5: branch protection on main — CI must pass before merge
 - W2S3: try spark.sql.shuffle.partitions lower than 200 for a 8-core laptop and measure
-- W2S1: CSV read mode for bronze — PERMISSIVE silently nulls malformed rows; consider FAILFAST or a corrupt-record column
 - W2 (layout): L3 holds ~73% of filled cells — partitioning by line would be skewed; include this in the W2S3 benchmark
 - W2 silver build: compute row-level expressions once and combine aggregates into one agg; check in explain() whether subexpression elimination applies
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
@@ -80,6 +83,11 @@
 - W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
 - W2S4: verify H6 — are the 582 no-measurement parts the same Ids as the 582 no-timestamp parts? How do they have a Response?
 - Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
+- W2S3: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
+- Schema change on rerun: what does mode("overwrite") do when the schema changes? (overwriteSchema)
+- W2S2/S3: silver layout for train vs test — separate tables/folders or one table?
+- Recall: is _ingested_at = current_timestamp() the same for all rows of one write?
+- test_write_bronze_is_idempotent: history-count assert also passes with append — assert mode == Overwrite or comment it
 
 ## Open questions
 
@@ -88,6 +96,17 @@
 ---
 
 ## Session log
+
+### 2026-12-02 — W2S1 — Bronze ingestion
+- **Status:** done
+- **Done:** W1F part 2 closed: LinkedIn post #1 published. `ingest/bronze.py` (`bronze_schema`, `read_raw_csv` with PERMISSIVE + `_corrupt_record`, `add_lineage` with `_metadata.file_name` and `current_timestamp`, `write_bronze` overwrite) and `jobs/batch_bronze.py` (4 tables, `--only`, read-back check, non-zero exit on row-count mismatch) + tests (corrupt double, missing token, lineage columns, idempotency); spec by mentor, code by Claude Code, reviewed and run by Hasan (DEC-016). All 4 bronze tables built: row counts match profiling, 0 corrupt rows. Ran train_numeric 3× → 3 commits, each 16 files / 270,131,473 bytes; time travel to version 0 returns 1,183,747 rows.
+- **Not done / moved:** Spark UI memory monitoring skipped (no memory pressure on writes) → watch during the W2S2 unpivot.
+- **Learned:** Bronze / silver / gold are layers (like dbt staging / intermediate / marts), each a set of Delta tables; each layer reads only from the previous one. A Delta table = Parquet files + `_delta_log`; tasks write files first, the log entry is written last, so a crash leaves the table unchanged. Overwrite does not delete old files, it removes them from the list — that is what makes time travel possible and why disk usage ≠ table size. Delta history records commits (writes) only, never reads. PERMISSIVE without a corrupt-record column silently nulls bad rows; with it, the raw line is kept.
+- **Struggled with:** The mental model of Spark vs Delta vs CSV and what bronze/silver/gold physically are — needed a step back before any design decision (A/B table question asked too early). Predicted that reads (agg, first, count) appear in Delta history. Explained the cheap count via CSV line scanning instead of the Parquet footer.
+- **Decisions:** DEC-019, DEC-020
+- **Interview Q:** Why keep a bronze layer at all? → ok (single responsibility and columnar reads right; missing replayability, lineage/audit, bad-data visibility and a measured number)
+- **LinkedIn note:** Wrote the same bronze table three times: every commit had exactly 16 files and 270,131,473 bytes, while the folder held 48 files — idempotency and time travel in one `ls`.
+- **Next:** W2S2 — Wide → long: the core silver transformation
 
 ### 2026-12-01 — W1F (part 1) — Retro, working model, W1S4 catch-up (started 2026-11-30)
 - **Status:** partially done (post #1 moved to W1F part 2)
