@@ -13,3 +13,4 @@ def get_project_root() -> Path:
 ROOT_DIR = get_project_root()
 DATA_DIR = ROOT_DIR / "data"
 RAW_DIR = DATA_DIR / "raw"
+BRONZE_DIR = DATA_DIR / "lakehouse" / "bronze"

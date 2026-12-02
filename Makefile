@@ -5,6 +5,10 @@ smoke: ## Write and read a tiny Delta table to verify Spark + Delta
 	rm -rf data/lake/_smoke
 	$(PY).smoke
 
+.PHONY: bronze
+bronze: ## Land the four raw CSVs as bronze Delta tables (ARGS="--only train_numeric")
+	$(PY).batch_bronze $(ARGS)
+
 # Profiling jobs (numbers for docs/profiling.md). Pass flags with ARGS="...".
 
 .PHONY: profile-shape
