@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
+from linewerk.transforms.date_columns import d_columns_by_station, row_min_max
 from linewerk.transforms.parsing import build_column_lookup
 
 
@@ -64,32 +65,6 @@ def numbers_by_station(columns: list[str]) -> list[StationNumbers]:
     ]
 
 
-def _row_min_max(columns: list[str]) -> tuple[Column, Column]:
-    """Smallest / largest non-null value across the columns, within one row.
-
-    least / greatest skip nulls and return null only if every input is null.
-    They need at least two arguments, so a one-column station uses the column
-    itself for both.
-    """
-    if len(columns) == 1:
-        col = F.col(columns[0])
-        return col, col
-    cols = [F.col(c) for c in columns]
-    return F.least(*cols), F.greatest(*cols)
-
-
-def _d_columns_by_station(columns: list[str]) -> dict[tuple[int, int], list[str]]:
-    """(line, station) -> D column names. Raises ValueError if there are none."""
-    d_columns: dict[tuple[int, int], list[str]] = defaultdict(list)
-    for name, info in build_column_lookup(columns):
-        if info.kind == "D":
-            d_columns[(info.line, info.station)].append(name)
-    if not d_columns:
-        raise ValueError("No D columns among the given columns")
-
-    return dict(d_columns)
-
-
 def station_time_spread(df: DataFrame) -> DataFrame:
     """One row per station: how far apart its D timestamps are within a part.
 
@@ -103,11 +78,11 @@ def station_time_spread(df: DataFrame) -> DataFrame:
     max_spread, sorted by line and station. Non-D feature columns are ignored;
     an unknown column name raises ValueError (via build_column_lookup).
     """
-    d_columns = _d_columns_by_station(df.columns)
+    d_columns = d_columns_by_station(df.columns)
 
     per_station = []
     for (line, station), columns in sorted(d_columns.items()):
-        lo, hi = _row_min_max(columns)
+        lo, hi = row_min_max(columns)
         per_station.append(
             F.struct(
                 F.lit(line).alias("line"),
@@ -140,7 +115,7 @@ def spread_quantiles(
     Raises ValueError, before any Spark work, if a requested station has no D
     columns in df.
     """
-    d_columns = _d_columns_by_station(df.columns)
+    d_columns = d_columns_by_station(df.columns)
     missing = [
         f"L{line}_S{station}"
         for line, station in stations
@@ -151,7 +126,7 @@ def spread_quantiles(
 
     per_station = []
     for line, station in sorted(stations):
-        lo, hi = _row_min_max(d_columns[(line, station)])
+        lo, hi = row_min_max(d_columns[(line, station)])
         # null where the columns agree (or the part never visits the station);
         # count and percentile_approx both skip nulls, so this one expression
         # defines the sample for n_disagree and quantiles alike.
@@ -189,16 +164,16 @@ def global_time_range(df: DataFrame) -> tuple[float, float]:
     Raises ValueError if df has no D columns or every D value is null.
     """
     # Flatten {(line, station): [names]} to one list. Going through
-    # _d_columns_by_station (not df.columns) keeps Id / Response / F columns out.
+    # d_columns_by_station (not df.columns) keeps Id / Response / F columns out.
     d_columns = list(
-        itertools.chain.from_iterable(_d_columns_by_station(df.columns).values())
+        itertools.chain.from_iterable(d_columns_by_station(df.columns).values())
     )
 
     # Reduce each row to its own min / max first (least / greatest, one
     # expression each), then aggregate those two columns: 2 aggregates instead
     # of one F.min and one F.max per D column. Both skip nulls, so an all-null
     # row drops out and an all-null DataFrame gives (None, None).
-    row_lo, row_hi = _row_min_max(d_columns)
+    row_lo, row_hi = row_min_max(d_columns)
     lo, hi = df.agg(F.min(row_lo), F.max(row_hi)).first()
 
     # lo and hi are None together: both are None exactly when no D value exists.
