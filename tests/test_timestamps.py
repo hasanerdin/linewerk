@@ -68,9 +68,7 @@ def test_add_timestamps_matches_on_part_and_station(spark):
         [(1, 0, 10), (1, 24, 20), (2, 0, 30)], "part_id int, station int, ts long"
     )
 
-    result = add_timestamps(measurements, station_ticks).select(
-        "part_id", "line", "station", "feature", "value", "ts"
-    )
+    result = add_timestamps(measurements, station_ticks)
 
     assert _rows(result, "part_id", "feature") == [
         (1, 0, 0, 0, 0.1, 10),
