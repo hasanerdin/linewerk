@@ -5,6 +5,15 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
 CORRUPT_RECORD_COLUMN = "_corrupt_record"
+SOURCE_FILE_COLUMN = "_source_file"
+INGESTED_AT_COLUMN = "_ingested_at"
+
+# Columns that bronze adds to the source columns.
+BRONZE_METADATA_COLUMNS = {
+    CORRUPT_RECORD_COLUMN,
+    SOURCE_FILE_COLUMN,
+    INGESTED_AT_COLUMN,
+}
 
 
 def bronze_schema(base: StructType) -> StructType:
@@ -31,8 +40,8 @@ def add_lineage(df: DataFrame) -> DataFrame:
     # _metadata is a hidden column: "*" does not include it, so select it by name.
     return df.select(
         "*",
-        F.col("_metadata.file_name").alias("_source_file"),
-        F.current_timestamp().alias("_ingested_at"),
+        F.col("_metadata.file_name").alias(SOURCE_FILE_COLUMN),
+        F.current_timestamp().alias(INGESTED_AT_COLUMN),
     )
 
 
