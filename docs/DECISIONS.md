@@ -27,6 +27,8 @@
 | DEC-018 | SPC baseline bucket: one production week | provisional |
 | DEC-019 | Bronze: one Delta table per source file, no `split` column | accepted |
 | DEC-020 | Bronze CSV read mode: PERMISSIVE + `_corrupt_record` | accepted |
+| DEC-021 | Silver measurements: int keys, integer time ticks, one table per split | accepted |
+| DEC-022 | Timestamp join: left sort-merge join, unique-key guard before writing | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -168,3 +170,17 @@
 - **Decision:** D — explicit schema plus a trailing `_corrupt_record` string column; corrupt rows are counted after the Delta write and reported (warning if > 0).
 - **Why:** Keeps the raw text of bad rows, so the reason for a null stays visible, without stopping the whole load. Counting after the write avoids CSV column pruning hiding corrupt rows. Result: 0 corrupt rows in all 4 files.
 - **Consequences:** A corrupt column nobody looks at is as silent as A, so the job must keep reporting it. Revisit with a threshold (fail above N% corrupt) if the source ever becomes a recurring feed.
+
+### DEC-021 — Silver measurements: int keys, integer time ticks, one table per split (2026-12-03, W2S2)
+- **Context:** The long measurement table holds ~217M rows per split; the feature name, the time type and the train/test layout are fixed here and inherited by gold, SPC and streaming.
+- **Options:** Feature as full name string / parsed ints / both · time as double / long ticks · one table with `split` / one table per split
+- **Decision:** `(part_id int, line int, station int, feature int, value double, ts long)`; `ts = round(t × 100)` in ticks of 0.01; `train_measurements` and `test_measurements` as separate Delta tables.
+- **Why:** The name is fully derivable from line/station/number (kept once in `dim_feature`), and ints are cheaper than strings in memory and shuffles. The raw resolution is 0.01, so ticks lose nothing and make comparisons and weekly buckets exact (`1.15 × 100` = 114.999… in floating point; `round` fixes it, `int` would not). Separate tables mirror bronze (DEC-019) and make it physically impossible for test data to leak into the SPC baseline.
+- **Consequences:** Every consumer must divide by 100 for raw units. A query across splits needs a union. Bronze lineage columns are not carried into silver.
+
+### DEC-022 — Timestamp join: left sort-merge join, unique-key guard before writing (2026-12-03, W2S2)
+- **Context:** Each measurement needs its station entry time (DEC-015) from a part × station table built from the date file.
+- **Options:** A: unpivot all 1,156 D columns, then groupBy min (extra shuffle) / B: per-station `least` while wide, unpivot 52 columns (no shuffle) · join: broadcast / sort-merge · guard: compare row counts after writing / check key uniqueness before writing
+- **Decision:** B; left join on `(part_id, station)`, left to Spark → sort-merge; the job fails before writing if any `(part_id, station)` key appears twice on the timestamp side.
+- **Why:** The timestamp side is ~14M rows ≈ 230 MB (L0 alone ~6.4M), far above the 10 MB broadcast threshold; forcing a broadcast would build a large hash table in driver memory. A left join on a unique right key can neither add nor drop rows, so one check on the small side replaces counting 217M rows twice and keeps bad output out of the table. L0 run: 6.5 s key check, 22.2 s join + write, shuffle 559 MiB, no spill.
+- **Consequences:** Two shuffles per build; L3 (~73% of cells) may skew or spill in the full build — measure in W2S3. Measurements without a timestamp stay with `ts = null` and must be caught by the W2S4 key checks.

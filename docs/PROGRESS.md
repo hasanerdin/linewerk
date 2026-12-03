@@ -5,7 +5,7 @@
 
 ## Current position
 
-- **Next session:** W2S2 — Wide → long (silver core). Plan status: on track (W1F closed, W2S1 done on schedule)
+- **Next session:** W2S3 — Physical layout and performance. Plan status: on track (W2S2 done in ~4 h)
 - **Week:** 2 of 6 — Bronze and silver
 - **Plan status:** on track
 - **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
@@ -42,7 +42,8 @@
 | Parts without measurements / timestamps | train 582 / 582, test — / 583 | W1F |
 | Bronze size (train_numeric) | 258 MiB Delta (270,131,473 B, 16 files) vs 2.0 GB CSV (~7.9×) | W2S1 |
 | Bronze write time (local) | train_numeric 43.8 s / test_numeric 34.8 s / train_date 55.4 s / test_date 60.1 s; read-back check 0.4–0.7 s | W2S1 |
-| Silver build time | — | — |
+| Silver build time | train L0: 39,903,521 rows, key check 6.5 s, join + write 22.2 s, read back 0.6 s (full build: W2S3) | W2S2 |
+| Timestamp join (L0, sort-merge) | shuffle write 478.0 MiB (measurements) + 80.7 MiB (station ticks), read 558.7 MiB, no spill, AQE → 10 post-shuffle tasks | W2S2 |
 | Query speed-up after layout optimisation | — | — |
 | Alarms: naive join vs point-in-time (SCD2) | — | — |
 | Streaming throughput (events/s) and latency | — | — |
@@ -64,7 +65,11 @@
 - One action ≥ one job: AQE runs each shuffle stage as its own job
 - Global agg → `Exchange SinglePartition`, 1 final task; `groupBy` → shuffle-partition many tasks
 - Delta history records commits (writes) only, not reads
-- Parquet count(*) uses footer metadata; CSV must scan all bytes
+- Parquet count(*) uses footer metadata; CSV must scan all bytes — solid (W2S2)
+- Broadcast threshold is absolute (10 MB), not relative — estimate the small side in MB before predicting the join
+- Join on a duplicate key returns every matching pair (fan-out); MERGE errors instead
+- Logical vs physical plan: Exchange nodes only appear in the physical plan; separate actions are separate jobs
+- Shuffle (always disk) vs spill (only when memory runs out)
 
 ## Parking lot
 
@@ -79,15 +84,19 @@
 - W2 silver build: compute row-level expressions once and combine aggregates into one agg; check in explain() whether subexpression elimination applies
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
 - W2S4 quality check: assert all D values of a part are equal per station (except L1 S24/S25) — catches a clock change upstream
-- W2S2: store time as integer ticks (`round(t × 100)` → long) to avoid floating-point bin edges
 - W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
 - W2S4: verify H6 — are the 582 no-measurement parts the same Ids as the 582 no-timestamp parts? How do they have a Response?
 - Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
 - W2S3: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
 - Schema change on rerun: what does mode("overwrite") do when the schema changes? (overwriteSchema)
-- W2S2/S3: silver layout for train vs test — separate tables/folders or one table?
-- Recall: is _ingested_at = current_timestamp() the same for all rows of one write?
 - test_write_bronze_is_idempotent: history-count assert also passes with append — assert mode == Overwrite or comment it
+- W2S4: corrupt rows can shift values into wrong features — check `_corrupt_record` at job level before silver (fail-fast vs quarantine)
+- W2S4: silver key checks — no null line/station/feature/ts (left joins keep gaps as nulls; nothing rejects them yet)
+- W2S4 (H6): the 582 parts without measurements vanish from silver_measurements → part list / failure-rate denominator must come from bronze (silver_parts)
+- W2S4: station_entry_ticks is half of silver_station_visits (includes the 2 D-only stations)
+- W2S3 benchmark idea: attach line/station/feature as literals inside the unpivot instead of a broadcast join on a string column
+- W2S3: shuffle.partitions — AQE already coalesced 200 → 10 on L0; re-measure on the full build (L3 skew)
+- W5: `--hold-ui` uses input(); keep it off in CI / Databricks
 
 ## Open questions
 
@@ -96,6 +105,17 @@
 ---
 
 ## Session log
+
+### 2026-12-03 — W2S2 — Wide → long: silver measurements for Line 0
+- **Status:** done
+- **Done:** `transforms/unpivot.py` (`unpivot_features`, `add_feature_info` with broadcast left join, `to_measurements`) and `transforms/timestamps.py` (`to_ticks`, `station_entry_ticks` via per-station `least` + 52-column unpivot, `add_timestamps` left join on `(part_id, station)`); `_row_min_max` / D-column helpers moved to `transforms/date_columns.py`; `BRONZE_METADATA_COLUMNS` moved to `ingest/bronze.py`. Tests with hand-written expected rows (all-null part, `0.0` vs null, missing lookup entry, no Response, float ticks 1.15 / 1.1). `jobs/batch_silver.py` (🟡, spec by mentor, code by Claude Code): `--split`, `--line` (column selection before the unpivot), unique-key guard on the timestamp side before writing, expected rows from the non-null profile cache, `--hold-ui`. `train_measurements_l0`: 39,903,521 rows = profiling expectation (+0), 0 null ts.
+- **Not done / moved:** Full train + test build → W2S3 task 1. Reading the physical (not logical) write plan in the SQL tab → W2S3.
+- **Learned:** `unpivot` keeps null cells; filtering right after costs nothing extra because `Expand` and `Filter` run fused in one stage (`*(1)`), so the 1.15B-row intermediate never exists. Broadcast is decided by absolute size (`autoBroadcastJoinThreshold` = 10 MB), not relative size: part × station is ~14M rows ≈ 230 MB → sort-merge join with two shuffles (L0: 478 MiB + 81 MiB written, 559 MiB read). Shuffle always writes to disk; spill only happens when memory runs out (none on L0). A join returns every matching pair, so a duplicate key silently multiplies rows — guard the small side's key before writing. Parquet lets `select` read only the chosen columns, which is why narrowing to a line must happen before the unpivot.
+- **Struggled with:** Broadcast reasoning ("much smaller" ≠ "under 10 MB"); skipped the realistic size estimate. Join semantics on duplicate keys (guessed error or last-wins). Counted Exchanges by method instead of by plan (included the separate `groupBy` job, counted SMJ as one Exchange); pasted the logical plan instead of the physical one. Thought `PERMISSIVE` corrupt rows would just be dropped — they can shift values into the wrong features. Initially said `select` must read all data (CSV thinking) — corrected himself after the Parquet hint.
+- **Decisions:** DEC-021, DEC-022
+- **Interview Q:** How do you unpivot 1,000 columns in Spark, and what happens to the row count? → ok (schema and row/cell trade-off right; missing the API, the numbers, the fused Expand+Filter point and the join cost)
+- **LinkedIn note:** Unpivoting 968 sparse columns creates 1.15 billion candidate rows for one split, but Spark never holds them: Expand and Filter run fused in one stage. Line 0 came out as 39,903,521 measurements in 22 s, exactly the number my profiling predicted.
+- **Next:** W2S3 — Physical layout and performance (full silver build + layout benchmark)
 
 ### 2026-12-02 — W2S1 — Bronze ingestion
 - **Status:** done
