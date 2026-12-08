@@ -121,7 +121,7 @@
 - **Learned:** Data skipping uses per-file min/max stats in the Delta log; hash-distributed files all cover the full range, so nothing can be skipped. The number of files a write produces = tasks of the last stage × partition values each task holds (B: 9 read tasks × 50 stations = 450). Partitioning locks the table to one axis and causes small files; liquid clustering with too few output files changes nothing, and even at 9 files it sliced by `part_id` only. A layout only helps selective queries: a query returning 30% of the table is dominated by its sort, and a full scan by the scan.
 - **Struggled with:** Said spill goes to the CPU (it goes to local disk). Thought gaps or order in `part_id` cause hash skew (skew = many rows for one key). Read the wrong stage first (`first()` read-back check, 1 task, so no distribution to compare). Expected joins in the `save` command's plan (it shows the logical subtree; the real execution is a nested execution). Q3 SQL: grouped bronze by `station` (bronze is wide) and counted measurements instead of parts.
 - **Decisions:** DEC-023
-- **Interview Q:** When does partitioning hurt instead of help? → <fill in after answer>
+- **Interview Q:** When does partitioning hurt instead of help? → ok (small-file cost right; missing: only helps queries filtering on the partition column, one-axis lock-in, skew, measured numbers)
 - **LinkedIn note:** I made my silver table "smarter" with liquid clustering and smaller files: 9 files, and every one of them still covered all 52 stations. The only layout that skipped files was partitioning, at the price of 450 files of 0.4 MiB, so I kept silver plain.
 - **Next:** W2S4 — remaining silver tables (`silver_parts`, `silver_station_visits`, flow path) and data quality
 
