@@ -49,7 +49,7 @@
 | Train part × station timestamp rows | 14,382,158 | W2S3 |
 | Train silver build (Spark UI) | shuffle write 2.3 GiB, reduce stage 50 tasks, shuffle read median 49.8 / max 50.1 MiB, no spill | W2S3 |
 | Layout benchmark (train, S6 = 0.47% of rows) | A 50/50 files read; B partitionBy station 9/450 files (1.47 s → 0.44 s), 450 files with median 0.4 MiB; liquid clustering 1 file (default target) or 9 files at ~64 MiB, all covering stations [0, 51]. S30 query (30.6% of rows) 14–17 s and failure-rate scan 3.6–4.0 s in every layout | W2S3 |
-| Query speed-up after layout optimisation | — | — |
+| Query speed-up after layout optimisation | S6 query: 1.47 s → 0.44 s (~3.3×) with partitionBy station, at the cost of 450 files (median 0.4 MiB); not adopted, silver stays plain (DEC-023). Revisit for fact_measurement (W3S1) | W2S3 |
 | Alarms: naive join vs point-in-time (SCD2) | — | — |
 | Streaming throughput (events/s) and latency | — | — |
 
