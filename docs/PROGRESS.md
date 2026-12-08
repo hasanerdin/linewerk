@@ -5,7 +5,7 @@
 
 ## Current position
 
-- **Next session:** W2S3 — Physical layout and performance. Plan status: on track (W2S2 done in ~4 h)
+- **Next session:** W2S4 — Remaining silver tables and data quality. Plan status: on track (W2S3 done in ~3.5 h)
 - **Week:** 2 of 6 — Bronze and silver
 - **Plan status:** on track
 - **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
@@ -44,6 +44,11 @@
 | Bronze write time (local) | train_numeric 43.8 s / test_numeric 34.8 s / train_date 55.4 s / test_date 60.1 s; read-back check 0.4–0.7 s | W2S1 |
 | Silver build time | train L0: 39,903,521 rows, key check 6.5 s, join + write 22.2 s, read back 0.6 s (full build: W2S3) | W2S2 |
 | Timestamp join (L0, sort-merge) | shuffle write 478.0 MiB (measurements) + 80.7 MiB (station ticks), read 558.7 MiB, no spill, AQE → 10 post-shuffle tasks | W2S2 |
+| Silver train_measurements (full) | 216,741,930 rows, 660.1 MiB, 50 files (13.1–13.3 MiB); key check 19.7 s, join + write 99.6 s | W2S3 |
+| Silver test_measurements (full) | 216,694,404 rows; key check 16.8 s, join + write 95.4 s | W2S3 |
+| Train part × station timestamp rows | 14,382,158 | W2S3 |
+| Train silver build (Spark UI) | shuffle write 2.3 GiB, reduce stage 50 tasks, shuffle read median 49.8 / max 50.1 MiB, no spill | W2S3 |
+| Layout benchmark (train, S6 = 0.47% of rows) | A 50/50 files read; B partitionBy station 9/450 files (1.47 s → 0.44 s), 450 files with median 0.4 MiB; liquid clustering 1 file (default target) or 9 files at ~64 MiB, all covering stations [0, 51]. S30 query (30.6% of rows) 14–17 s and failure-rate scan 3.6–4.0 s in every layout | W2S3 |
 | Query speed-up after layout optimisation | — | — |
 | Alarms: naive join vs point-in-time (SCD2) | — | — |
 | Streaming throughput (events/s) and latency | — | — |
@@ -70,6 +75,9 @@
 - Join on a duplicate key returns every matching pair (fan-out); MERGE errors instead
 - Logical vs physical plan: Exchange nodes only appear in the physical plan; separate actions are separate jobs
 - Shuffle (always disk) vs spill (only when memory runs out)
+- Spill goes to local disk (spark.local.dir), not the CPU; OOM is when even spilling is not enough
+- Skew = too many rows for one key; hash partitioning ignores gaps and order
+- Spark UI: identify the stage by description and data size; a 1-task stage cannot show skew
 
 ## Parking lot
 
@@ -79,23 +87,20 @@
 - Verify that the two 476-byte part-00000 files in the smoke table are empty schema-only files (optional)
 - Convention: Kafka topic names use dots only, never underscores (metric name collision warning)
 - W5: branch protection on main — CI must pass before merge
-- W2S3: try spark.sql.shuffle.partitions lower than 200 for a 8-core laptop and measure
-- W2 (layout): L3 holds ~73% of filled cells — partitioning by line would be skewed; include this in the W2S3 benchmark
 - W2 silver build: compute row-level expressions once and combine aggregates into one agg; check in explain() whether subexpression elimination applies
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
 - W2S4 quality check: assert all D values of a part are equal per station (except L1 S24/S25) — catches a clock change upstream
 - W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
 - W2S4: verify H6 — are the 582 no-measurement parts the same Ids as the 582 no-timestamp parts? How do they have a Response?
 - Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
-- W2S3: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
+- W2S4 or W5: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
 - Schema change on rerun: what does mode("overwrite") do when the schema changes? (overwriteSchema)
 - test_write_bronze_is_idempotent: history-count assert also passes with append — assert mode == Overwrite or comment it
 - W2S4: corrupt rows can shift values into wrong features — check `_corrupt_record` at job level before silver (fail-fast vs quarantine)
 - W2S4: silver key checks — no null line/station/feature/ts (left joins keep gaps as nulls; nothing rejects them yet)
 - W2S4 (H6): the 582 parts without measurements vanish from silver_measurements → part list / failure-rate denominator must come from bronze (silver_parts)
 - W2S4: station_entry_ticks is half of silver_station_visits (includes the 2 D-only stations)
-- W2S3 benchmark idea: attach line/station/feature as literals inside the unpivot instead of a broadcast join on a string column
-- W2S3: shuffle.partitions — AQE already coalesced 200 → 10 on L0; re-measure on the full build (L3 skew)
+- W3 (optional): attach line/station/feature as literals inside the unpivot instead of a broadcast join on a string column
 - W5: `--hold-ui` uses input(); keep it off in CI / Databricks
 - W3S1: layout for fact_measurement. Test CLUSTER BY (station) alone and smaller target sizes.
 - A vs C on Q2 (0.92 s vs 0.13 s, stable): explain with scan metrics in the UI (files read, scan time).
@@ -108,6 +113,17 @@
 ---
 
 ## Session log
+
+### 2026-12-08 — W2S3 — Full silver build and layout benchmark
+- **Status:** done
+- **Done:** Full silver build for both splits (option A: one overwrite per split): `train_measurements` 216,741,930 rows, `test_measurements` 216,694,404 rows, both +0 vs profiling, 0 null `ts`. Read the Spark UI for the train build: map stage 58 s / 8 tasks / 2.3 GiB shuffle write; reduce stage 38 s / 50 tasks (AQE coalesced from 200), shuffle read median 49.8 MiB vs max 50.1 MiB (no skew), no spill. Mapped the logical plan of the save command node by node to the transform functions. Defined 4 benchmark queries (Q1 large station, Q1b median station, Q2 one part, Q3 failure rate per station). `jobs/benchmark_layouts.py` (🟡, spec by mentor, code by Claude Code, reviewed and run by Hasan) with per-file station coverage read from the Delta log; layouts A / B (partitionBy station) / C (liquid clustering station, part_id) / D (C with ~64 MiB target files). `docs/benchmark.md` with conclusion; DEC-023.
+- **Not done / moved:** Hand-filled "files read" UI table skipped (Delta-log coverage counts give the same evidence). W2S4 → next session.
+- **Learned:** Data skipping uses per-file min/max stats in the Delta log; hash-distributed files all cover the full range, so nothing can be skipped. The number of files a write produces = tasks of the last stage × partition values each task holds (B: 9 read tasks × 50 stations = 450). Partitioning locks the table to one axis and causes small files; liquid clustering with too few output files changes nothing, and even at 9 files it sliced by `part_id` only. A layout only helps selective queries: a query returning 30% of the table is dominated by its sort, and a full scan by the scan.
+- **Struggled with:** Said spill goes to the CPU (it goes to local disk). Thought gaps or order in `part_id` cause hash skew (skew = many rows for one key). Read the wrong stage first (`first()` read-back check, 1 task, so no distribution to compare). Expected joins in the `save` command's plan (it shows the logical subtree; the real execution is a nested execution). Q3 SQL: grouped bronze by `station` (bronze is wide) and counted measurements instead of parts.
+- **Decisions:** DEC-023
+- **Interview Q:** When does partitioning hurt instead of help? → <fill in after answer>
+- **LinkedIn note:** I made my silver table "smarter" with liquid clustering and smaller files: 9 files, and every one of them still covered all 52 stations. The only layout that skipped files was partitioning, at the price of 450 files of 0.4 MiB, so I kept silver plain.
+- **Next:** W2S4 — remaining silver tables (`silver_parts`, `silver_station_visits`, flow path) and data quality
 
 ### 2026-12-03 — W2S2 — Wide → long: silver measurements for Line 0
 - **Status:** done
