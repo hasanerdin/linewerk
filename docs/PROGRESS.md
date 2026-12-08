@@ -97,6 +97,9 @@
 - W2S3 benchmark idea: attach line/station/feature as literals inside the unpivot instead of a broadcast join on a string column
 - W2S3: shuffle.partitions — AQE already coalesced 200 → 10 on L0; re-measure on the full build (L3 skew)
 - W5: `--hold-ui` uses input(); keep it off in CI / Databricks
+- W3S1: layout for fact_measurement. Test CLUSTER BY (station) alone and smaller target sizes.
+- A vs C on Q2 (0.92 s vs 0.13 s, stable): explain with scan metrics in the UI (files read, scan time).
+- Hypothesis (unverified): liquid clustering assigns rows to files by range but doesn't sort rows within a file (C's single file = A's 50 runs back to back).
 
 ## Open questions
 
