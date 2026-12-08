@@ -52,3 +52,11 @@ Per-file `[min, max]` of `station` from the Delta log stats (the numbers data sk
 | D | 9 / 9 | 9 / 9 |
 
 Files actually read per query (from the Spark UI): [benchmark_ui.md](benchmark_ui.md).
+
+## Conclusion
+
+Chosen layout: **A (no partitioning, no clustering)**, see DEC-023.
+
+- Partitioning by station was the only layout that let a station query skip files (9 / 450 instead of 50 / 50), at the cost of 450 small files.
+- Liquid clustering on `(station, part_id)` did not separate stations: with the default target size it wrote one file; at ~64 MiB it wrote 9 files that each cover all 52 station IDs and differ only in `part_id` range.
+- Layout made no difference for the query that returns 30% of the table or for the full scan. Silver is read by full-scan gold builds, so the layout question moves to gold.

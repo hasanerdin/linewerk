@@ -29,6 +29,7 @@
 | DEC-020 | Bronze CSV read mode: PERMISSIVE + `_corrupt_record` | accepted |
 | DEC-021 | Silver measurements: int keys, integer time ticks, one table per split | accepted |
 | DEC-022 | Timestamp join: left sort-merge join, unique-key guard before writing | accepted |
+| DEC-023 | Silver layout: no partitioning, no clustering | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -184,3 +185,10 @@
 - **Decision:** B; left join on `(part_id, station)`, left to Spark → sort-merge; the job fails before writing if any `(part_id, station)` key appears twice on the timestamp side.
 - **Why:** The timestamp side is ~14M rows ≈ 230 MB (L0 alone ~6.4M), far above the 10 MB broadcast threshold; forcing a broadcast would build a large hash table in driver memory. A left join on a unique right key can neither add nor drop rows, so one check on the small side replaces counting 217M rows twice and keeps bad output out of the table. L0 run: 6.5 s key check, 22.2 s join + write, shuffle 559 MiB, no spill.
 - **Consequences:** Two shuffles per build; L3 (~73% of cells) may skew or spill in the full build — measure in W2S3. Measurements without a timestamp stay with `ts = null` and must be caught by the W2S4 key checks.
+
+### DEC-023 — Silver layout: no partitioning, no clustering (2026-12-08, W2S3)
+- **Context:** `train_measurements` (216.7M rows, 660 MiB, 50 files of ~13 MiB) needs a physical layout. Benchmarked on train with four query shapes: one large station (S30, 30.6% of rows), one median station (S6, 0.47%), one part's history, and failure rate per station (full scan).
+- **Options:** A: as written by `batch_silver` (no layout) / B: `partitionBy("station")` / C: liquid clustering `(station, part_id)` + `OPTIMIZE` (default 1 GiB target) / D: as C with `spark.databricks.delta.optimize.maxFileSize` ≈ 64 MiB
+- **Decision:** A. No partitioning and no clustering on silver.
+- **Why:** Only B enabled station skipping: S6 reads 9 of 450 files instead of 50 of 50 (1.47 s → 0.44 s). The cost is 450 files with a median of 0.4 MiB (9 read tasks × 50 stations) and a layout locked to one column. C wrote a single 629 MiB file, so there was nothing to skip. D wrote 9 files, but every file covers stations [0, 51]: clustering sliced the table by `part_id` only. The large-station query took 14–17 s in every layout (dominated by sorting 66M rows), and the full-scan query 3.6–4.0 s in every layout. Silver is read by full-scan gold builds, where no layout helped; interactive queries will go to gold.
+- **Consequences:** Station and part lookups on silver read all 50 files. Revisit layout on gold `fact_measurement` in W3 (test `CLUSTER BY (station)` alone). Liquid clustering upgrades the table protocol irreversibly, so it was tested on copies only. Timings are warm-cache and vary up to ~2× between runs (A/Q1b: 1.47 s vs 2.96 s); file-coverage counts from the Delta log are the reliable evidence.
