@@ -15,6 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "kaggle>=2.2.5",
+    "pyarrow>=26.0.1",
     "pytest",
     "ruff",
     "six>=1.17.0", # kaggle CLI imports six without declaring it

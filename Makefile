@@ -40,3 +40,7 @@ bench-schema: ## Explicit schema vs inferSchema read of train_numeric
 .PHONY: bench-nulls
 bench-nulls: ## Null counting: one job per column vs single pass (ARGS="--no-wait")
 	$(PY).null_count_benchmark $(ARGS)
+
+.PHONY: bench-layouts
+bench-layouts: ## Silver layout A/B/C/D: Q1-Q3 timings -> docs/benchmark.md (ARGS="--hold-ui")
+	$(PY).benchmark_layouts $(ARGS)
