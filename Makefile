@@ -9,6 +9,16 @@ smoke: ## Write and read a tiny Delta table to verify Spark + Delta
 bronze: ## Land the four raw CSVs as bronze Delta tables (ARGS="--only train_numeric")
 	$(PY).batch_bronze $(ARGS)
 
+# Bronze is not a prerequisite of silver: every silver attempt would rewrite
+# bronze and leave its old versions on disk.
+.PHONY: silver
+silver: ## Build all silver tables for both splits, with quality checks
+	$(PY).batch_silver --split train
+	$(PY).batch_silver --split test
+
+.PHONY: lake
+lake: bronze silver ## Full rebuild: raw CSV -> bronze -> silver
+
 # Profiling jobs (numbers for docs/profiling.md). Pass flags with ARGS="...".
 
 .PHONY: profile-shape

@@ -30,6 +30,8 @@
 | DEC-021 | Silver measurements: int keys, integer time ticks, one table per split | accepted |
 | DEC-022 | Timestamp join: left sort-merge join, unique-key guard before writing | accepted |
 | DEC-023 | Silver layout: no partitioning, no clustering | accepted |
+| DEC-024 | Flow path order: first_ts, ties broken by station number | accepted |
+| DEC-025 | Batch silver fails fast; quarantine is planned for streaming | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -192,3 +194,17 @@
 - **Decision:** A. No partitioning and no clustering on silver.
 - **Why:** Only B enabled station skipping: S6 reads 9 of 450 files instead of 50 of 50 (1.47 s → 0.44 s). The cost is 450 files with a median of 0.4 MiB (9 read tasks × 50 stations) and a layout locked to one column. C wrote a single 629 MiB file, so there was nothing to skip. D wrote 9 files, but every file covers stations [0, 51]: clustering sliced the table by `part_id` only. The large-station query took 14–17 s in every layout (dominated by sorting 66M rows), and the full-scan query 3.6–4.0 s in every layout. Silver is read by full-scan gold builds, where no layout helped; interactive queries will go to gold.
 - **Consequences:** Station and part lookups on silver read all 50 files. Revisit layout on gold `fact_measurement` in W3 (test `CLUSTER BY (station)` alone). Liquid clustering upgrades the table protocol irreversibly, so it was tested on copies only. Timings are warm-cache and vary up to ~2× between runs (A/Q1b: 1.47 s vs 2.96 s); file-coverage counts from the Delta log are the reliable evidence.
+
+### DEC-024 — Flow path order: first_ts, ties broken by station number (2026-12-16, W2S4)
+- **Context:** A flow path is the ordered list of stations a part visits. One tick is ~6 minutes (DEC-017), so parts often enter several stations in the same tick.
+- **Options:** A: no tie-breaker / B: tie-breaker by station number / C: store the path as an unordered set
+- **Decision:** B, sorted inside the aggregated array.
+- **Why:** 99.96% of train parts have at least one tie, so without a tie-breaker the result is not deterministic. In both splits 100% of the paths ascend by station number, so the choice never contradicts an observed order.
+- **Consequences:** The real order inside a tie is unknown. In this data the path equals the sorted set of visited stations. A warning counts paths that do not ascend (possible rework).
+
+### DEC-025 — Batch silver fails fast; quarantine is planned for streaming (2026-12-16, W2S4)
+- **Context:** Bad rows must be visible and must never reach readers unnoticed.
+- **Options:** A: fail fast / B: quarantine table / C: report only
+- **Decision:** A for batch: key and input checks before the write, row rules as Delta CHECK constraints at commit time. Suspicious but possibly valid rows are only reported. B is planned for streaming (W4).
+- **Why:** The source is fixed and has 0 known violations, so a batch quarantine table would stay empty. A CHECK aborts the commit, so the previous version stays live. A check after the write would be too late.
+- **Consequences:** One bad row stops the batch build. Tightening a rule the old table violates blocks the rebuild: delete the table and rebuild. CHECK cannot enforce uniqueness, so keys need their own checks.
