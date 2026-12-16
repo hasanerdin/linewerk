@@ -5,7 +5,12 @@ from pyspark.sql import functions as F
 
 from linewerk.ingest.bronze import bronze_schema
 from linewerk.ingest.schema import build_schema
-from linewerk.transforms.timestamps import add_timestamps, station_entry_ticks, to_ticks
+from linewerk.transforms.timestamps import (
+    add_timestamps,
+    station_entry_ticks,
+    station_visits,
+    to_ticks,
+)
 
 # Station 0 has one D column, station 24 has two, station 29 is never visited.
 #
@@ -26,6 +31,15 @@ EXPECTED_TICKS = [
     (1, 24, 2025),
     (2, 0, 0),
     (2, 24, 300),
+]
+
+# (part_id, station, first_ts, last_ts), written by hand from DATE_ROWS.
+# Part 1 at S24: first and last differ (20.25 and 20.50). Part 4 has no visit.
+EXPECTED_VISITS = [
+    (1, 0, 115, 115),
+    (1, 24, 2025, 2050),
+    (2, 0, 0, 0),
+    (2, 24, 300, 300),
 ]
 
 
@@ -57,6 +71,18 @@ def test_station_entry_ticks(date_df):
 
     assert result.dtypes == [("part_id", "int"), ("station", "int"), ("ts", "bigint")]
     assert _rows(result, "part_id", "station") == EXPECTED_TICKS
+
+
+def test_station_visits(date_df):
+    result = station_visits(date_df)
+
+    assert result.dtypes == [
+        ("part_id", "int"),
+        ("station", "int"),
+        ("first_ts", "bigint"),
+        ("last_ts", "bigint"),
+    ]
+    assert _rows(result, "part_id", "station") == EXPECTED_VISITS
 
 
 def test_add_timestamps_matches_on_part_and_station(spark):

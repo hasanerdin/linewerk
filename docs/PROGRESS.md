@@ -5,7 +5,7 @@
 
 ## Current position
 
-- **Next session:** W2S4 — Remaining silver tables and data quality. Plan status: on track (W2S3 done in ~3.5 h)
+- **Next session:** W2F — Retro, LinkedIn post, catch-up
 - **Week:** 2 of 6 — Bronze and silver
 - **Plan status:** on track
 - **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
@@ -13,7 +13,7 @@
 ## Milestones
 
 - [x] **M1** — Environment works, data profiled, real numbers known (Week 1)
-- [ ] **M2** — Long-format silver tables, partitioned and benchmarked (Week 2)
+- [x] **M2** — Long-format silver tables, partitioned and benchmarked (Week 2)
 - [ ] **M3** — Star schema + SCD2 control limits + first findings (Week 3)
 - [ ] **M4** — Live replay monitored against current limits (Week 4)
 - [ ] **M5** — Same gold code scheduled on Databricks, CI green (Week 5)
@@ -78,6 +78,9 @@
 - Spill goes to local disk (spark.local.dir), not the CPU; OOM is when even spilling is not enough
 - Skew = too many rows for one key; hash partitioning ignores gaps and order
 - Spark UI: identify the stage by description and data size; a 1-task stage cannot show skew
+- Failed write (no commit, old table stays) vs failed check after the commit (wrong table is live)
+- Shuffle = same key to the same partition (hash, not random); only the arrival order is not guaranteed
+- A join reuses an existing partitioning: `groupBy(part_id)` + join on `part_id` = 2 Exchanges, not 3
 
 ## Parking lot
 
@@ -91,20 +94,20 @@
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
 - W2S4 quality check: assert all D values of a part are equal per station (except L1 S24/S25) — catches a clock change upstream
 - W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
-- W2S4: verify H6 — are the 582 no-measurement parts the same Ids as the 582 no-timestamp parts? How do they have a Response?
 - Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
 - W2S4 or W5: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
 - Schema change on rerun: what does mode("overwrite") do when the schema changes? (overwriteSchema)
 - test_write_bronze_is_idempotent: history-count assert also passes with append — assert mode == Overwrite or comment it
-- W2S4: corrupt rows can shift values into wrong features — check `_corrupt_record` at job level before silver (fail-fast vs quarantine)
-- W2S4: silver key checks — no null line/station/feature/ts (left joins keep gaps as nulls; nothing rejects them yet)
-- W2S4 (H6): the 582 parts without measurements vanish from silver_measurements → part list / failure-rate denominator must come from bronze (silver_parts)
-- W2S4: station_entry_ticks is half of silver_station_visits (includes the 2 D-only stations)
+- W2S4 quality: tightening a CONSTRAINT the old table does not meet blocks the fix — ADD CONSTRAINT validates existing rows and fails, so the rebuild cannot start (a changed rule is already dropped by then). Today: delete the table and rebuild; decide a real procedure later
 - W3 (optional): attach line/station/feature as literals inside the unpivot instead of a broadcast join on a string column
 - W5: `--hold-ui` uses input(); keep it off in CI / Databricks
 - W3S1: layout for fact_measurement. Test CLUSTER BY (station) alone and smaller target sizes.
 - A vs C on Q2 (0.92 s vs 0.13 s, stable): explain with scan metrics in the UI (files read, scan time).
 - Hypothesis (unverified): liquid clustering assigns rows to files by range but doesn't sort rows within a file (C's single file = A's 50 runs back to back).
+- W3: L1 parts outside the 8 most common L1 routes may fail at ~1.6% (rough: line counts come from measurements, paths from timestamps). Verify.
+- W3: S24 routes 0.648% vs S25 routes 0.347% (top 8 L1 routes). Variant or time period? Association, not cause.
+- W3S1: 7,926 distinct flow paths, 3,249 with one part: `dim_flow_path` needs a grouping strategy
+- `measurements` recomputes station times from bronze instead of reading `station_visits`
 
 ## Open questions
 
@@ -113,6 +116,17 @@
 ---
 
 ## Session log
+
+### 2026-12-16 — W2S4 — Remaining silver tables and data quality
+- **Status:** done
+- **Done:** `station_visits` (train 14,382,158 / test 14,387,551 rows) and `parts` (1,183,747 / 1,183,748, equal to bronze) with `flow_path`; `transforms/flow_path.py` written by hand. `quality/checks.py`: CHECK constraints, warning rules, `count_matches`, `ensure_constraints`. `batch_silver`: bronze input checks before the write, constraints at commit time, warnings after it. `make silver` and `make lake`. `make silver` rebuilt both splits: measurements +0 vs profiling, 0 violations, 0 warnings. 92 tests pass. H6 confirmed: the 582 train parts without measurements are the 582 without timestamps (2 failures among them).
+- **Not done / moved:** D values equal within a station (DEC-015), station → exactly one line (DEC-014), VACUUM decision → W2F. H1, H2, H3, H5 → W3.
+- **Learned:** An atomic write protects against half-written data, not against wrong data: a check after the commit is too late. Order is not guaranteed after a shuffle, so sort inside the aggregated array. NaN is greater than every number in Spark; Delta treats a null CHECK result as a violation, and constraints survive an overwrite. Uniqueness of a 217M-row table can follow from checking its small inputs.
+- **Struggled with:** Mixed up a failed write with a failed check after a successful commit. Chose "warn" for duplicate part Ids. Named only the cost of `orderBy` + `collect_list`, not the wrong order. Skipped three predictions.
+- **Decisions:** DEC-024, DEC-025
+- **Interview Q:** Fail the pipeline or quarantine the bad rows — how do you decide? → ok
+- **LinkedIn note:** `CHECK (value >= 0)` lets NaN through, because in Spark NaN is greater than every number.
+- **Next:** W2F — Retro, LinkedIn post, catch-up
 
 ### 2026-12-08 — W2S3 — Full silver build and layout benchmark
 - **Status:** done
