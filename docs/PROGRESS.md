@@ -81,6 +81,7 @@
 - Failed write (no commit, old table stays) vs failed check after the commit (wrong table is live)
 - Shuffle = same key to the same partition (hash, not random); only the arrival order is not guaranteed
 - A join reuses an existing partitioning: `groupBy(part_id)` + join on `part_id` = 2 Exchanges, not 3
+- Null in a CHECK: the comparison returns null (not false); Postgres lets it pass, Delta rejects anything that is not exactly true
 
 ## Parking lot
 
@@ -108,6 +109,8 @@
 - W3: S24 routes 0.648% vs S25 routes 0.347% (top 8 L1 routes). Variant or time period? Association, not cause.
 - W3S1: 7,926 distinct flow paths, 3,249 with one part: `dim_flow_path` needs a grouping strategy
 - `measurements` recomputes station times from bronze instead of reading `station_visits`
+- Before W3S2: check for product mix before computing SPC limits — look for two-peaked feature distributions; test whether the set of measured features (or the unopened categorical file) can act as a variant fingerprint
+- W3S4: S24 vs S25 failure rate (0.648% vs 0.347% on the 8 most common L1 paths) — compare matched path pairs that differ only in S24/S25 to hold the route constant; still association, not cause (time period could confound)
 
 ## Open questions
 
