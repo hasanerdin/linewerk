@@ -32,6 +32,7 @@
 | DEC-023 | Silver layout: no partitioning, no clustering | accepted |
 | DEC-024 | Flow path order: first_ts, ties broken by station number | accepted |
 | DEC-025 | Batch silver fails fast; quarantine is planned for streaming | accepted |
+| DEC-026 | VACUUM: manual, default 7-day retention | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -208,3 +209,10 @@
 - **Decision:** A for batch: key and input checks before the write, row rules as Delta CHECK constraints at commit time. Suspicious but possibly valid rows are only reported. B is planned for streaming (W4).
 - **Why:** The source is fixed and has 0 known violations, so a batch quarantine table would stay empty. A CHECK aborts the commit, so the previous version stays live. A check after the write would be too late.
 - **Consequences:** One bad row stops the batch build. Tightening a rule the old table violates blocks the rebuild: delete the table and rebuild. CHECK cannot enforce uniqueness, so keys need their own checks.
+
+### DEC-026 — VACUUM: manual, default 7-day retention (2026-12-22, W2F)
+- **Context:** Every overwrite leaves the old files on disk (train_numeric: 825 MB on disk vs 258 MiB in the table).
+- **Options:** A: never / B: manual, default retention / C: after every build with a shorter retention
+- **Decision:** B.
+- **Why:** Old versions are only needed to roll back a bad build, and `make lake` rebuilds everything from the raw CSVs. A shorter retention can break running readers and saves little on a laptop.
+- **Consequences:** Disk use grows until VACUUM is run. Versions whose files were removed cannot be time-travelled to. Business history (control limits) lives in SCD2 rows, not in table versions.
