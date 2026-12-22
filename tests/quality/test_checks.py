@@ -34,6 +34,20 @@ def test_count_matches_parts_warnings(spark):
     assert count_matches(parts, WARNINGS["parts"]) == {"flow_path_not_ascending": 2}
 
 
+def test_count_matches_station_visits_warnings(spark):
+    visits = spark.createDataFrame(
+        [
+            (1, 0, 100, 100),  # equal times
+            (1, 30, 200, 205),  # S30, different times: counted
+            (2, 24, 300, 314),  # S24, known exception: not counted
+            (2, 25, 400, 419),  # S25, known exception: not counted
+        ],
+        "part_id int, station int, first_ts long, last_ts long",
+    )
+
+    assert count_matches(visits, WARNINGS["station_visits"]) == {"d_values_differ": 1}
+
+
 def test_count_matches_several_rules_and_nulls(spark):
     measurements = spark.createDataFrame(
         [(171_849,), (171_850,), (200_000,), (0,), (None,)],

@@ -7,6 +7,7 @@ from linewerk.jobs.batch_silver import (
     duplicate_feature_numbers,
     duplicate_id_count,
     overwrite_checked,
+    stations_on_several_lines,
     unusable_input,
 )
 from linewerk.quality.checks import CONSTRAINTS, ensure_constraints
@@ -88,6 +89,26 @@ def test_duplicate_feature_numbers():
     assert duplicate_feature_numbers(["Id", "L0_S0_F0", "L0_S0_F2"]) == []
 
 
+def test_stations_on_several_lines_clean_header():
+    columns = [
+        "Id",
+        "L0_S0_F0",
+        "L0_S0_D1",
+        "L1_S24_F2",
+        "L3_S29_D3",
+        "Response",
+        "_corrupt_record",
+    ]
+
+    assert stations_on_several_lines(columns) == {}
+
+
+def test_stations_on_several_lines_finds_a_station_on_two_lines():
+    columns = ["Id", "L0_S0_F0", "L3_S29_F2", "L2_S29_D3", "_corrupt_record"]
+
+    assert stations_on_several_lines(columns) == {29: [2, 3]}
+
+
 def _bronze(spark, rows):
     return spark.createDataFrame(
         rows, "Id int, L0_S0_F0 double, _corrupt_record string"
@@ -127,7 +148,7 @@ def test_bronze_inputs_ok_fails_and_writes_nothing(
         bronze = bronze.withColumn(columns, F.lit(1.0))
     tables = {"train_numeric": bronze}
 
-    assert not bronze_inputs_ok(target, tables, tables, tables)
+    assert not bronze_inputs_ok(target, tables, tables, tables, tables)
     assert "Nothing was written" in capsys.readouterr().out
     assert not target.exists()
 
@@ -135,4 +156,23 @@ def test_bronze_inputs_ok_fails_and_writes_nothing(
 def test_bronze_inputs_ok_passes_clean_input(spark, tmp_path):
     tables = {"train_numeric": _bronze(spark, [(1, 0.1, None), (2, None, None)])}
 
-    assert bronze_inputs_ok(tmp_path / "t", tables, tables, tables)
+    assert bronze_inputs_ok(tmp_path / "t", tables, tables, tables, tables)
+
+
+def test_bronze_inputs_ok_fails_on_a_station_on_two_lines(spark, tmp_path, capsys):
+    target = tmp_path / "train_measurements"
+    numeric = _bronze(spark, [(1, 0.1, None)])  # L0_S0_F0
+    date = spark.createDataFrame(
+        [(1, 5.0, None)], "Id int, L1_S0_D1 double, _corrupt_record string"
+    )
+
+    ok = bronze_inputs_ok(
+        target, {}, {}, {}, {"train_numeric": numeric, "train_date": date}
+    )
+
+    out = capsys.readouterr().out
+    assert not ok
+    assert "train_numeric + train_date" in out
+    assert "{0: [0, 1]}" in out
+    assert "Nothing was written" in out
+    assert not target.exists()
