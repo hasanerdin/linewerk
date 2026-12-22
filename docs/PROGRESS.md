@@ -5,10 +5,10 @@
 
 ## Current position
 
-- **Next session:** W2F — Retro, LinkedIn post, catch-up
-- **Week:** 2 of 6 — Bronze and silver
-- **Plan status:** on track
-- **Started:** 2026-11-20 · **Target finish:** ~2026-12-31 (may stretch to 7 weeks over Christmas)
+- **Next session:** W3S1 — Dimensional model
+- **Week:** 3 of 6 — Gold, SPC, SCD2 and first findings
+- **Plan status:** behind the original plan, rescheduled (roadmap v1.2)
+- **Started:** 2026-11-20 · **Target finish:** ~2027-02-12 (break 28 Dec – 8 Jan)
 
 ## Milestones
 
@@ -82,6 +82,9 @@
 - Shuffle = same key to the same partition (hash, not random); only the arrival order is not guaranteed
 - A join reuses an existing partitioning: `groupBy(part_id)` + join on `part_id` = 2 Exchanges, not 3
 - Null in a CHECK: the comparison returns null (not false); Postgres lets it pass, Delta rejects anything that is not exactly true
+- One Exchange scatters and gathers; a sort-merge join has two because it has two sides
+- Time travel (table versions) vs SCD2 (business validity)
+- Precision (of the flagged parts, how many really fail) vs recall (of the failing parts, how many we caught)
 
 ## Parking lot
 
@@ -93,10 +96,7 @@
 - W5: branch protection on main — CI must pass before merge
 - W2 silver build: compute row-level expressions once and combine aggregates into one agg; check in explain() whether subexpression elimination applies
 - global_time_range: use least/greatest over all D columns (2 expressions instead of 2,312; was the slowest pass, 32.7 s)
-- W2S4 quality check: assert all D values of a part are equal per station (except L1 S24/S25) — catches a clock change upstream
 - W3S1: align weekly bucket boundaries to the weekend gaps (fold start-time histogram mod 16.8, take the quietest phase)
-- Recall: How does a 0.6% positive rate change how you evaluate results? (W1S4 interview Q)
-- W2S4 or W5: VACUUM — bronze folders keep old versions (train_numeric 825 MB on disk vs 258 MiB table); decide retention vs time travel
 - Schema change on rerun: what does mode("overwrite") do when the schema changes? (overwriteSchema)
 - test_write_bronze_is_idempotent: history-count assert also passes with append — assert mode == Overwrite or comment it
 - W2S4 quality: tightening a CONSTRAINT the old table does not meet blocks the fix — ADD CONSTRAINT validates existing rows and fails, so the rebuild cannot start (a changed rule is already dropped by then). Today: delete the table and rebuild; decide a real procedure later
@@ -119,6 +119,17 @@
 ---
 
 ## Session log
+
+### 2026-12-22 — W2F — Retro, new schedule and silver catch-up
+- **Status:** partially done (post #3 is written in a separate chat)
+- **Done:** Retro and new schedule (roadmap v1.2). Station → exactly one line check on the combined numeric and date headers (`stations_on_several_lines`, DEC-014), also run before `station_visits` is written. Warning `d_values_differ` on `station_visits`, S24/S25 excluded (DEC-015). VACUUM decision. `make silver` rebuilt both splits: +0 vs profiling, 0 violations, 0 warnings; all tests pass.
+- **Not done / moved:** Post #3 → LinkedIn chat.
+- **Learned:** One Exchange both scatters and gathers; a join reuses a matching partitioning. Wrong data → constraint, unusable row → quarantine, valid but unexpected → warning. Time travel shows old table versions, SCD2 shows what was valid when a part was measured.
+- **Struggled with:** Counting Exchanges (3 instead of 2, then got the follow-up right). Chose quarantine for valid but unexpected rows. Wanted longer VACUUM retention to keep old control limits.
+- **Decisions:** DEC-026
+- **Interview Q:** How does a 0.6% positive rate change how you evaluate results? → ok
+- **LinkedIn note:** Time travel tells you what the table looked like; SCD2 tells you which limit was valid when the part was measured.
+- **Next:** W3S1 — Dimensional model
 
 ### 2026-12-16 — W2S4 — Remaining silver tables and data quality
 - **Status:** done
