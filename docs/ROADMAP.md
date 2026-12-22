@@ -476,3 +476,4 @@ Every session has: **Goal · Concepts to learn · Tasks · Done when · Intervie
 |---|---|---|
 | 2026-11-19 | v1.0 created | Initial plan |
 | 2026-12-01 | v1.1 (W1F): "51 stations" → "52 station IDs (S0–S51)"; W1S4 "first two decisions" → "time-unit and SPC-bucket decisions"; working model per DEC-016 (tiered ownership, 20-minute rule, depth tags) | W1F retro: profiling found 52 station IDs; DECISIONS already past DEC-014; sessions overran |
+| 2026-12-22 | v1.2 (W2F): target finish ~2026-12-31 → ~2027-02-12; break 28 Dec – 8 Jan; pace 5 → 4 sessions per week; scope unchanged | W2F retro: job applications and a side project took time; the content itself was not the blocker |
