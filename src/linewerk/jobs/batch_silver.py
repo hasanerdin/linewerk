@@ -15,8 +15,10 @@
 
 Before writing a table, the job checks its bronze inputs and exits
 non-zero, leaving the target untouched, if a bronze input has a non-null
-_corrupt_record, if bronze numeric has a duplicate Id (parts, measurements), or
-if two numeric columns share a feature number (measurements).
+_corrupt_record, if bronze numeric has a duplicate Id (parts, measurements), if
+two numeric columns share a feature number (measurements), or if a station
+appears on more than one line (DEC-014): in the date header (station_visits)
+or the numeric and date headers together (measurements).
 
 Every write is checked by Delta against quality.checks.CONSTRAINTS: before each
 overwrite, ensure_constraints creates a missing target empty and brings its
@@ -39,7 +41,7 @@ import argparse
 import json
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from py4j.protocol import Py4JJavaError
@@ -107,18 +109,46 @@ def duplicate_feature_numbers(columns: list[str]) -> list[int]:
     return sorted(number for number, n in numbers.items() if n > 1)
 
 
+def stations_on_several_lines(columns: list[str]) -> dict[int, list[int]]:
+    """Stations whose columns name more than one line, with those lines sorted.
+
+    Plain Python, no Spark job. station is the natural key of dim_station and
+    line an attribute (DEC-014), so each station must belong to exactly one line.
+    """
+    source_columns = [c for c in columns if c not in BRONZE_METADATA_COLUMNS]
+    lines: dict[int, set[int]] = defaultdict(set)
+    for _, info in build_column_lookup(source_columns):
+        lines[info.station].add(info.line)
+    return {
+        station: sorted(found)
+        for station, found in sorted(lines.items())
+        if len(found) > 1
+    }
+
+
 def bronze_inputs_ok(
     target: Path,
     corrupt_checked: dict[str, DataFrame],
     id_checked: dict[str, DataFrame],
     header_checked: dict[str, DataFrame],
+    line_checked: dict[str, DataFrame],
 ) -> bool:
     """Run the bronze checks for one target; print every failure, then return ok.
 
     Each dict maps a bronze table name to the full bronze DataFrame (not a line
-    selection, which has no _corrupt_record).
+    selection, which has no _corrupt_record). The station -> line check runs on
+    the columns of all line_checked tables together.
     """
     errors = []
+    if line_checked:  # an empty dict means the target uses no line or station
+        columns = [c for df in line_checked.values() for c in df.columns]
+        stations = stations_on_several_lines(columns)
+        if stations:
+            names = " + ".join(line_checked)
+            errors.append(
+                f"{names}: stations on more than one line (DEC-014), "
+                f"station: lines {stations}"
+            )
     for name, df in header_checked.items():
         numbers = duplicate_feature_numbers(df.columns)
         if numbers:
@@ -226,7 +256,10 @@ def build_station_visits(spark: SparkSession, split: str) -> bool:
     """Check, write and report station_visits; return False if nothing was written."""
     target = SILVER_DIR / f"{split}_station_visits"
     date = spark.read.format("delta").load(str(BRONZE_DIR / f"{split}_date"))
-    if not bronze_inputs_ok(target, {f"{split}_date": date}, {}, {}):
+    # station_visits keys a visit by station alone; d_columns_by_station groups by
+    # (line, station), so a station on two lines would overwrite one of them.
+    bronze = {f"{split}_date": date}
+    if not bronze_inputs_ok(target, bronze, {}, {}, bronze):
         return False
     visits = station_visits(date)
 
@@ -263,7 +296,8 @@ def build_parts_table(spark: SparkSession, split: str) -> bool:
 
     numeric = spark.read.format("delta").load(str(BRONZE_DIR / f"{split}_numeric"))
     bronze = {f"{split}_numeric": numeric}
-    if not bronze_inputs_ok(target, bronze, bronze, {}):
+    # Stations come from station_visits, checked when it was built.
+    if not bronze_inputs_ok(target, bronze, bronze, {}, {}):
         return False
     visits = spark.read.format("delta").load(str(visits_path))
 
@@ -317,6 +351,7 @@ def build_measurements(spark: SparkSession, split: str, line: int | None) -> boo
         corrupt_checked={f"{split}_numeric": numeric, f"{split}_date": date},
         id_checked={f"{split}_numeric": numeric},
         header_checked={f"{split}_numeric": numeric},
+        line_checked={f"{split}_numeric": numeric, f"{split}_date": date},
     ):
         return False
     if line is not None:

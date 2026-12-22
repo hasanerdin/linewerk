@@ -46,6 +46,11 @@ WARNINGS: dict[str, dict[str, str]] = {
     "measurements": {
         "ts_after_known_range": f"ts > {MAX_EXPECTED_TS}",
     },
+    "station_visits": {
+        # D values of a part are equal within a station (DEC-015). S24 and S25
+        # are known exceptions (DEC-015), so they are not counted.
+        "d_values_differ": "last_ts != first_ts AND station NOT IN (24, 25)",
+    },
     "parts": {
         # Station numbers increase along the line, so a descending step means the
         # part went back. A null flow_path (no visit) gives null: not counted.
