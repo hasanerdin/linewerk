@@ -43,6 +43,10 @@ profile-time: ## F <-> D mapping and timestamp spread per station (ARGS="--sampl
 profile-time-unit: ## Parts-per-bin histogram + autocorrelation, plots to docs/img/ (ARGS="--sample")
 	$(PY).profile_time_unit $(ARGS)
 
+.PHONY: profile-week-phase
+profile-week-phase: ## Quietest window of the week folded mod 1680, from silver train; plot to docs/img/
+	$(PY).profile_week_phase
+
 .PHONY: profile-labels
 profile-labels: ## W1S4 failure rates + numeric<->date Id completeness (ARGS="--sample 10000 --hold")
 	$(PY).profile_labels $(ARGS)
