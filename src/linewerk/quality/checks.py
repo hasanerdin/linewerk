@@ -1,4 +1,4 @@
-"""Rules for the silver tables: hard constraints and soft warnings.
+"""Rules for the silver and gold tables: hard constraints and soft warnings.
 
 The two dicts read in opposite directions:
 - a CONSTRAINTS expression must be true for every row (Delta CHECK semantics);
@@ -39,6 +39,21 @@ CONSTRAINTS: dict[str, dict[str, str]] = {
         # Written null-safe: the test split has no labels.
         "response_is_label": "response IS NULL OR response IN (0, 1)",
     },
+    "dim_station": {
+        "station_not_null": "station IS NOT NULL",
+        "line_not_null": "line IS NOT NULL",
+    },
+    "dim_feature": {
+        "feature_not_null": "feature IS NOT NULL",
+        "feature_name_not_null": "feature_name IS NOT NULL",
+        # Reference to dim_station.
+        "station_not_null": "station IS NOT NULL",
+    },
+    # train_dim_part and test_dim_part. The test split has no labels.
+    "dim_part": {
+        "part_id_not_null": "part_id IS NOT NULL",
+        "response_is_label": "response IS NULL OR response IN (0, 1)",
+    },
 }
 
 # Reported after the write; never stops the job.
@@ -71,6 +86,11 @@ def count_matches(df: DataFrame, rules: dict[str, str]) -> dict[str, int]:
         *[F.count_if(F.expr(rule)).alias(name) for name, rule in rules.items()]
     ).first()
     return {name: row[name] for name in rules}
+
+
+def duplicate_key_count(df: DataFrame, key: list[str]) -> int:
+    """Number of key values with more than one row. Runs a Spark job."""
+    return df.groupBy(*key).count().where(F.col("count") > 1).count()
 
 
 # Delta keeps each CHECK constraint as a table property under this prefix.

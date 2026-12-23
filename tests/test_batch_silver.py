@@ -6,11 +6,10 @@ from linewerk.jobs.batch_silver import (
     corrupt_record_count,
     duplicate_feature_numbers,
     duplicate_id_count,
-    overwrite_checked,
     stations_on_several_lines,
-    unusable_input,
 )
 from linewerk.quality.checks import CONSTRAINTS, ensure_constraints
+from linewerk.quality.writes import overwrite_checked, unusable_input
 
 MEASUREMENT_SCHEMA = (
     "part_id int, line int, station int, feature int, value double, ts long"

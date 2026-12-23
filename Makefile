@@ -16,6 +16,12 @@ silver: ## Build all silver tables for both splits, with quality checks
 	$(PY).batch_silver --split train
 	$(PY).batch_silver --split test
 
+# Silver is not a prerequisite of gold, for the same reason. dim_station and
+# dim_feature read bronze headers; dim_part reads silver/<split>_parts.
+.PHONY: gold
+gold: ## Build the gold dimensions: dim_station, dim_feature, <split>_dim_part (ARGS="--only dim_station")
+	$(PY).batch_gold $(ARGS)
+
 .PHONY: lake
 lake: bronze silver ## Full rebuild: raw CSV -> bronze -> silver
 

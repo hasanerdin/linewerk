@@ -4,6 +4,7 @@ from linewerk.quality.checks import (
     CONSTRAINTS,
     WARNINGS,
     count_matches,
+    duplicate_key_count,
     ensure_constraints,
 )
 
@@ -170,3 +171,14 @@ def test_ensure_constraints_replaces_a_changed_expression(spark, tmp_path):
     stored = _stored_constraints(spark, path)
     assert "".join(stored["delta.constraints.ts_floor"].split()) == "ts>=1"
     assert spark.read.format("delta").load(str(path)).count() == 1
+
+
+def test_duplicate_key_count_counts_keys_not_rows(spark):
+    df = spark.createDataFrame(
+        [(1, 0), (1, 0), (1, 0), (1, 24), (2, 0), (2, 0)], "part_id int, station int"
+    )
+
+    # (1, 0) three times and (2, 0) twice: two duplicate keys.
+    assert duplicate_key_count(df, ["part_id", "station"]) == 2
+    assert duplicate_key_count(df, ["part_id"]) == 2
+    assert duplicate_key_count(df.distinct(), ["part_id", "station"]) == 0

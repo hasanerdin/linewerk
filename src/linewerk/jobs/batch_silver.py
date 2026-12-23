@@ -44,20 +44,15 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from py4j.protocol import Py4JJavaError
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from linewerk.config import BRONZE_DIR, RAW_DIR, SILVER_DIR
 from linewerk.ingest.bronze import BRONZE_METADATA_COLUMNS, CORRUPT_RECORD_COLUMN
 from linewerk.jobs.non_null_profile import cache_path, stale_reason
-from linewerk.quality.checks import (
-    CONSTRAINTS,
-    WARNINGS,
-    count_matches,
-    ensure_constraints,
-)
+from linewerk.quality.checks import CONSTRAINTS, WARNINGS, duplicate_key_count
 from linewerk.quality.fill_ratio import total_filled_cells
+from linewerk.quality.writes import overwrite_checked, report_warnings, unusable_input
 from linewerk.spark import get_spark
 from linewerk.transforms.parsing import build_column_lookup, parse_column
 from linewerk.transforms.parts import build_parts
@@ -76,16 +71,6 @@ def select_line(df: DataFrame, line: int) -> DataFrame:
     source_columns = [c for c in df.columns if c not in BRONZE_METADATA_COLUMNS]
     lookup = build_column_lookup(source_columns)
     return df.select("Id", *[name for name, info in lookup if info.line == line])
-
-
-def duplicate_key_count(per_station: DataFrame) -> int:
-    """Number of (part_id, station) keys with more than one row. Runs a Spark job."""
-    return (
-        per_station.groupBy("part_id", "station")
-        .count()
-        .where(F.col("count") > 1)
-        .count()
-    )
 
 
 def corrupt_record_count(bronze: DataFrame) -> int:
@@ -168,65 +153,6 @@ def bronze_inputs_ok(
     return not errors
 
 
-def constraint_violation(error: Py4JJavaError) -> str | None:
-    """The message of a Delta CHECK / NOT NULL violation in error, else None."""
-    cause = error.java_exception
-    while cause is not None:
-        if cause.getClass().getName().endswith("DeltaInvariantViolationException"):
-            return cause.getMessage()
-        cause = cause.getCause()
-    return None
-
-
-def overwrite_checked(
-    spark: SparkSession, df: DataFrame, target: Path, rules: dict[str, str]
-) -> bool:
-    """Overwrite target with df under the CHECK constraints in rules.
-
-    Returns False if a row violates a constraint: Delta then commits nothing and
-    the previous version (or the empty table of a first build) stays live.
-    """
-    added = ensure_constraints(spark, target, df.schema, rules)
-    if added:
-        print(f"[{target.name}] constraints added: {', '.join(added)}")
-    try:
-        df.write.format("delta").mode("overwrite").save(str(target))
-    except Py4JJavaError as error:
-        message = constraint_violation(error)
-        if message is None:
-            raise
-        print(f"ERROR [{target.name}] {message}")
-        print(
-            f"ERROR [{target.name}] nothing was committed; the previous version is kept."
-        )
-        return False
-    return True
-
-
-def report_warnings(spark: SparkSession, target: Path, rules: dict[str, str]) -> None:
-    """Print how many rows of the written table match each warning rule."""
-    if not rules:
-        return
-    table = spark.read.format("delta").load(str(target))
-    for name, n in count_matches(table, rules).items():
-        print(f"warning {name}: {n:,}")
-
-
-def unusable_input(spark: SparkSession, path: Path) -> str | None:
-    """Why a silver table cannot be read as an input, or None if it can.
-
-    Existence is not enough: ensure_constraints creates a target empty before
-    its first write, and a rejected first write leaves it that way. Joining to
-    an empty station_visits would give every part a null flow_path, with the
-    row count still matching bronze.
-    """
-    if not path.exists():
-        return f"{path.name} is missing"
-    if spark.read.format("delta").load(str(path)).limit(1).count() == 0:
-        return f"{path.name} is empty (did its last build fail?)"
-    return None
-
-
 def expected_rows(split: str, line: int | None) -> int | None:
     """Filled numeric cells from the non_null_profile cache.
 
@@ -264,7 +190,7 @@ def build_station_visits(spark: SparkSession, split: str) -> bool:
     visits = station_visits(date)
 
     start = time.perf_counter()
-    duplicates = duplicate_key_count(visits)
+    duplicates = duplicate_key_count(visits, ["part_id", "station"])
     guarded = time.perf_counter()
     if duplicates > 0:
         print(
@@ -362,7 +288,7 @@ def build_measurements(spark: SparkSession, split: str, line: int | None) -> boo
     # A left join on a unique right key cannot add or drop rows, so checking the
     # small side up front replaces counting the measurements before and after.
     start = time.perf_counter()
-    duplicates = duplicate_key_count(station_ticks)
+    duplicates = duplicate_key_count(station_ticks, ["part_id", "station"])
     guarded = time.perf_counter()
     if duplicates > 0:
         print(
