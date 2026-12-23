@@ -9,8 +9,11 @@
 3. gold/train_dim_part and gold/test_dim_part  (part_id, response), from
    silver/<split>_parts. Exits non-zero, before writing, if the silver table is
    missing or empty, and after writing if its row count differs from silver.
+4. gold/dim_time_bucket  (week_id, start_ts, end_ts), one row per production
+   week (DEC-028) covering ticks 0..MAX_EXPECTED_TS. Generated, reads no data.
 
-dim_station and dim_feature are shared by train, test and the stream; they use
+dim_station, dim_feature and dim_time_bucket are shared by train, test and the
+stream; they use
 only df.columns of bronze, which Delta reads from the log without scanning data.
 
 Before each write the job checks that the key is unique; if not, it exits
@@ -19,8 +22,8 @@ against quality.checks.CONSTRAINTS (see batch_silver). The job stops at the
 first table that fails. Every table is a Delta overwrite without partitioning.
 
 Run:  uv run python -m linewerk.jobs.batch_gold [--only TABLE]
-      --only  build only this table: dim_station, dim_feature, train_dim_part
-              or test_dim_part
+      --only  build only this table: dim_station, dim_feature, train_dim_part,
+              test_dim_part or dim_time_bucket
 """
 
 import argparse
@@ -33,12 +36,23 @@ from pyspark.sql import functions as F
 
 from linewerk.config import BRONZE_DIR, GOLD_DIR, SILVER_DIR
 from linewerk.ingest.bronze import BRONZE_METADATA_COLUMNS
-from linewerk.quality.checks import CONSTRAINTS, duplicate_key_count
+from linewerk.quality.checks import (
+    CONSTRAINTS,
+    MAX_EXPECTED_TS,
+    duplicate_key_count,
+)
 from linewerk.quality.writes import overwrite_checked, unusable_input
 from linewerk.spark import get_spark
 from linewerk.transforms.dimensions import build_dim_part, feature_rows, station_rows
+from linewerk.transforms.time_bucket import week_rows
 
-TABLES = ["dim_station", "dim_feature", "train_dim_part", "test_dim_part"]
+TABLES = [
+    "dim_station",
+    "dim_feature",
+    "train_dim_part",
+    "test_dim_part",
+    "dim_time_bucket",
+]
 BRONZE_TABLES = ["train_numeric", "train_date", "test_numeric", "test_date"]
 
 
@@ -175,11 +189,35 @@ def build_dim_part_table(spark: SparkSession, split: str) -> bool:
     return True
 
 
+def build_dim_time_bucket(spark: SparkSession) -> bool:
+    """Write and report dim_time_bucket; return False if nothing was written."""
+    target = GOLD_DIR / "dim_time_bucket"
+    rows = week_rows(0, MAX_EXPECTED_TS)
+
+    start = time.perf_counter()
+    # 103 rows: one file, not one per default partition.
+    df = spark.createDataFrame(
+        rows, "week_id int, start_ts long, end_ts long"
+    ).coalesce(1)
+    if not write_unique(spark, df, target, ["week_id"], CONSTRAINTS["dim_time_bucket"]):
+        return False
+    written = time.perf_counter()
+
+    first, last = rows[0], rows[-1]
+    print(f"\n[{target.name}]")
+    print(f"rows written: {written_rows(spark, target):,}")
+    print(f"weeks: {first[0]}..{last[0]} covering [{first[1]:,}, {last[2]:,})")
+    print(f"key check + write: {written - start:.1f} s")
+    return True
+
+
 def build_table(spark: SparkSession, table: str) -> bool:
     if table == "dim_station":
         return build_dim_station(spark)
     if table == "dim_feature":
         return build_dim_feature(spark)
+    if table == "dim_time_bucket":
+        return build_dim_time_bucket(spark)
     return build_dim_part_table(spark, table.removesuffix("_dim_part"))
 
 

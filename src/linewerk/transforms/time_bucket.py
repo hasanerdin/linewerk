@@ -20,3 +20,23 @@ def week_id(ts: Column) -> Column:
     # floor, not integer `div`: div truncates toward zero, which would put
     # ticks just below -620 into week 0 instead of week -1.
     return F.floor((ts + WEEK_OFFSET) / TICKS_PER_WEEK).cast("int")
+
+
+def week_rows(first_ts: int, last_ts: int) -> list[tuple[int, int, int]]:
+    """Return (week_id, start_ts, end_ts) for every week covering first_ts..last_ts.
+
+    Pure Python, reads no data. Intervals are half-open [start_ts, end_ts), so
+    consecutive weeks touch without overlap: week w starts at w * 1680 - 620
+    and ends where week w + 1 starts. Week 0 is [-620, 1060). The week of
+    each tick follows the same formula as week_id. Raises ValueError if
+    last_ts < first_ts.
+    """
+    if last_ts < first_ts:
+        raise ValueError(f"last_ts {last_ts} is before first_ts {first_ts}")
+    # Python // is floor division, like F.floor in week_id.
+    first_week = (first_ts + WEEK_OFFSET) // TICKS_PER_WEEK
+    last_week = (last_ts + WEEK_OFFSET) // TICKS_PER_WEEK
+    return [
+        (w, w * TICKS_PER_WEEK - WEEK_OFFSET, (w + 1) * TICKS_PER_WEEK - WEEK_OFFSET)
+        for w in range(first_week, last_week + 1)
+    ]

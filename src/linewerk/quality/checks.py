@@ -54,6 +54,13 @@ CONSTRAINTS: dict[str, dict[str, str]] = {
         "part_id_not_null": "part_id IS NOT NULL",
         "response_is_label": "response IS NULL OR response IN (0, 1)",
     },
+    # Half-open [start_ts, end_ts): an empty or reversed week is a violation.
+    "dim_time_bucket": {
+        "week_id_not_null": "week_id IS NOT NULL",
+        "start_ts_not_null": "start_ts IS NOT NULL",
+        "end_ts_not_null": "end_ts IS NOT NULL",
+        "end_after_start": "end_ts > start_ts",
+    },
 }
 
 # Reported after the write; never stops the job.
