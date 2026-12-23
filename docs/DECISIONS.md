@@ -34,6 +34,7 @@
 | DEC-025 | Batch silver fails fast; quarantine is planned for streaming | accepted |
 | DEC-026 | VACUUM: manual, default 7-day retention | accepted |
 | DEC-027 | Gold model: star schema, grain per table | accepted |
+| DEC-028 | Week boundary at tick 1060 of the folded week | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -231,3 +232,10 @@
   - `dim_control_limit` (W3S3): one row per feature × limit version; surrogate `limit_version_key`
 - **Why:** Most quality questions filter or group by station, so the fact should reach it without a join. `line` is only needed through `dim_station` (52 rows, broadcast). `response` belongs to the part: on the fact, every part would count once per measurement and distort the failure rate.
 - **Consequences:** `station` repeats on ~217M rows per split. If the product-mix check (before W3S2) finds variants, the grain of `dim_control_limit` must include the variant. `dim_station` and `dim_feature` are shared by train, test and the stream (conformed); `dim_part` is one table per split. The two shared dimensions read column names from bronze, because silver does not keep the headers.
+
+### DEC-028 — Week boundary at tick 1060 of the folded week (2026-12-23, W3S1)
+- **Context:** SPC buckets are production weeks of 1,680 ticks (DEC-018); the position of the boundary was open.
+- **Options:** A: middle of the quietest 240-tick window (~955) / B: just before production restarts (~1060)
+- **Decision:** B. `week_id = floor((ts + 620) / 1680)`, so week 0 is the partial week before the first boundary. The phase is estimated on train only.
+- **Why:** Station visits almost stop between ~770 and ~1090. The few weekend visits belong to the week that ends, because machines are typically re-verified at the start of a week (own shop-floor experience, not confirmed for Bosch).
+- **Consequences:** The first and last week are partial; the minimum n rule in W3S2 must handle them. The quiet zone lines up in both halves of the time range, which supports the 1,680-tick week (DEC-017).

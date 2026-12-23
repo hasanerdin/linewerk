@@ -138,6 +138,16 @@ may be sampling gaps rather than downtime.
 
 Source: `uv run python -m linewerk.jobs.profile_time`, `uv run python -m linewerk.jobs.profile_time_unit`
 
+**Week phase (DEC-028).** Folding all 14,382,158 train station visits modulo 1,680
+ticks shows one long quiet zone (~770–1090). The quietest 240-tick window (one day,
+14.3% of the week) starts at tick 835 and holds 0.10% of the visits. It lies in the
+same place in both halves of the time range (starts 835 and 851), consistent with a
+1,680-tick week. The bucket boundary is tick 1060, just before production restarts.
+
+![Folded week](img/week_phase.png)
+
+Source: `uv run python -m linewerk.jobs.profile_week_phase`
+
 ## Labels
 
 | scope | parts | failures | failure rate |
