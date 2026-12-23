@@ -33,6 +33,7 @@
 | DEC-024 | Flow path order: first_ts, ties broken by station number | accepted |
 | DEC-025 | Batch silver fails fast; quarantine is planned for streaming | accepted |
 | DEC-026 | VACUUM: manual, default 7-day retention | accepted |
+| DEC-027 | Gold model: star schema, grain per table | accepted |
 ---
 
 ### DEC-001 — Dataset: Bosch Production Line Performance (2026-11-19, W0)
@@ -216,3 +217,17 @@
 - **Decision:** B.
 - **Why:** Old versions are only needed to roll back a bad build, and `make lake` rebuilds everything from the raw CSVs. A shorter retention can break running readers and saves little on a laptop.
 - **Consequences:** Disk use grows until VACUUM is run. Versions whose files were removed cannot be time-travelled to. Business history (control limits) lives in SCD2 rows, not in table versions.
+
+### DEC-027 — Gold model: star schema, grain per table (2026-12-23, W3S1)
+- **Context:** Gold needs a fixed grain per table before anything is built; the grain decides which columns may live in which table.
+- **Options:** A: star (`station` on the fact) / B: snowflake (`station` only through `dim_feature`) · keys: natural / surrogate everywhere
+- **Decision:** A, with natural keys unless a table needs a surrogate.
+  - `fact_measurement`: one row per part and feature that was measured; key `(part_id, feature)`; carries `station`, `ts` and `value`
+  - `dim_station`: one row per station; key `station`; holds `line`
+  - `dim_feature`: one row per feature; key `feature`
+  - `dim_part`: one row per part; key `part_id`; holds `response`
+  - `dim_time_bucket`: one row per production week (DEC-018); key `week_id`
+  - `dim_flow_path`: one row per distinct flow path; key decided separately
+  - `dim_control_limit` (W3S3): one row per feature × limit version; surrogate `limit_version_key`
+- **Why:** Most quality questions filter or group by station, so the fact should reach it without a join. `line` is only needed through `dim_station` (52 rows, broadcast). `response` belongs to the part: on the fact, every part would count once per measurement and distort the failure rate.
+- **Consequences:** `station` repeats on ~217M rows per split. If the product-mix check (before W3S2) finds variants, the grain of `dim_control_limit` must include the variant.
