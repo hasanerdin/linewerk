@@ -230,4 +230,4 @@
   - `dim_flow_path`: one row per distinct flow path; key decided separately
   - `dim_control_limit` (W3S3): one row per feature × limit version; surrogate `limit_version_key`
 - **Why:** Most quality questions filter or group by station, so the fact should reach it without a join. `line` is only needed through `dim_station` (52 rows, broadcast). `response` belongs to the part: on the fact, every part would count once per measurement and distort the failure rate.
-- **Consequences:** `station` repeats on ~217M rows per split. If the product-mix check (before W3S2) finds variants, the grain of `dim_control_limit` must include the variant.
+- **Consequences:** `station` repeats on ~217M rows per split. If the product-mix check (before W3S2) finds variants, the grain of `dim_control_limit` must include the variant. `dim_station` and `dim_feature` are shared by train, test and the stream (conformed); `dim_part` is one table per split. The two shared dimensions read column names from bronze, because silver does not keep the headers.
